@@ -414,6 +414,14 @@ async def webhook_github_push(request: Request):
     return res
 
 
+@app.post("/api/webhooks/deploy-pull")
+async def webhook_deploy_pull(_ok: None = Depends(verify_webhook_secret)):
+    """Triggered automatically by local scripts/deploy_push.ps1 right after pushing to GitHub."""
+    settings = get_all_settings()
+    res = pull_latest_from_github(branch=settings.get("github_branch"), restart_service=True)
+    return JSONResponse(res, status_code=200 if res.get("ok") else 500)
+
+
 @app.post("/api/webhooks/job-status")
 async def webhook_job_status(request: Request, _ok: None = Depends(verify_webhook_secret)):
     payload = await request.json()

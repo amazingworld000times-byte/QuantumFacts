@@ -22,124 +22,149 @@ DEFAULT_RSS_FEEDS = [
 DEFAULT_SETTINGS: dict[str, Any] = {
     # Schedule & Automation
     "scheduler_enabled": False,
-    "schedule_preset": "every_2_days",  # daily, every_2_days, 3x_week, weekly, custom
-    "schedule_cron": "0 18 */2 * *",    # Default: 6:00 PM IST every 2 days
+    "schedule_preset": "every_2_days",
+    "schedule_cron": "0 18 */2 * *",
     "schedule_timezone": "Asia/Kolkata",
-    "execution_backend": "github_actions",  # github_actions | local
+    "execution_backend": "github_actions",
 
     # Video Format & Content
-    "video_mode": "both",               # both | long | short
-    "language": "ta",                   # ta (Tamil) | en (English)
-    "target_long_minutes": 9,           # 8-12 min unlocks YouTube mid-roll ads
-    "target_short_seconds": 55,         # < 60s vertical Short
-    "anchor_ratio_percent": 20,         # % of scenes using AI Tamil Anchor (saves HF ZeroGPU quota)
-    "ai_broll_clip_count": 3,           # Number of short AI video B-roll clips via HF Space (0-8)
+    "video_mode": "both",
+    "language": "ta",
+    "target_long_minutes": 9,
+    "target_short_seconds": 55,
+    "anchor_ratio_percent": 25,
+    "ai_broll_clip_count": 3,
     "selected_anchor_id": "priya_studio",
     "topic_niche": "Amazing worldwide science, technology, space, mega-projects, and astonishing true world stories explained clearly in engaging Tamil",
     "blocked_keywords": "suicide,self-harm,explicit,gambling,crypto scam,medical advice,legal advice",
     "rss_feeds": DEFAULT_RSS_FEEDS,
 
     # YouTube Publishing
-    "youtube_privacy": "private",       # private (safe default until OAuth audit) | unlisted | public
-    "youtube_category_id": "28",        # 28 = Science & Technology, 25 = News & Politics, 27 = Education
-    "contains_synthetic_media": True,   # Required YouTube AI disclosure flag
-    "delete_source_after_upload": True, # Always wipe source/temp/rendered files after upload
+    "youtube_privacy": "private",
+    "youtube_category_id": "28",
+    "contains_synthetic_media": True,
+    "delete_source_after_upload": True,
     "channel_display_name": "QuantumFacts",
     "default_hashtags": "#QuantumFacts #TamilNews #WorldNewsTamil #AmazingFactsTamil #ScienceTamil #AIAnchor",
     "description_footer": "Subscribe to QuantumFacts (@QuantumFacts0010) for amazing worldwide science, tech & real-world stories in Tamil!\nNote: This video features an AI-generated Tamil anchor and AI-assisted visuals.",
 
-    # Free AI Providers (All Zero-Cost Defaults)
-    "llm_primary": "gemini",            # gemini | groq
+    # Free AI Providers (Upgraded Broadcast-Grade Zero-Cost Defaults)
+    "llm_primary": "gemini",
     "gemini_model": "gemini-flash-latest",
     "groq_model": "openai/gpt-oss-120b",
-    "tts_provider": "edge_tts",         # edge_tts | google_cloud_tts
-    "image_provider": "cloudflare_flux", # cloudflare_flux | pollinations | stock_only
-    "hf_talking_head_space": "TMElyralab/MuseTalk",
-    "hf_talking_head_api_name": "",     # Auto-discover when blank
-    "hf_video_space": "Lightricks/LTX-Video",
-    "hf_video_api_name": "",            # Auto-discover when blank
+    "tts_provider": "gemini_tts",               # gemini_tts (Expressive Free!) | edge_tts | google_cloud_tts
+    "image_provider": "cloudflare_lucid",       # cloudflare_lucid | hf_flux | stock_only
+    "hf_talking_head_space": "local_wav2lip_onnx",  # local_wav2lip_onnx (Unlimited CPU!) | HF Space ID
+    "hf_talking_head_api_name": "",
+    "hf_video_space": "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
+    "hf_video_api_name": "",
     "hf_space_timeout_sec": 180,
-    "enable_stock_broll": True,         # Pexels + Pixabay + Wikimedia Commons
+    "enable_stock_broll": True,
 
-    # GitHub Repo Config (overrides .env if set in UI)
+    # GitHub Repo Config
     "github_owner": env.GITHUB_OWNER or "amazingworld000times-byte",
     "github_repo": env.GITHUB_REPO or "QuantumFacts",
-    "github_branch": env.GITHUB_BRANCH,
+    "github_branch": env.GITHUB_BRANCH or "main",
     "github_workflow_file": "render_and_upload.yml",
 }
 
 DEFAULT_ANCHORS: list[dict[str, Any]] = [
     {
         "id": "priya_studio",
-        "name": "Priya (Modern Studio)",
-        "tagline": "Warm Tamil storyteller in purple embroidered kurti & teal studio",
+        "name": "Priya (Global Newsroom)",
+        "tagline": "Graceful Tamil TV anchor in royal purple silk saree at glass studio desk",
         "tts_voice": "ta-IN-PallaviNeural",
+        "gemini_voice": "Aoede",
+        "voice_style": "Warm, charismatic, expressive Tamil television news anchor",
         "tts_rate": "+4%",
         "tts_pitch": "+0Hz",
         "portrait_prompt": (
-            "Ultra-realistic editorial broadcast portrait of a graceful young South Indian Tamil woman news presenter "
-            "in her mid-20s wearing an elegant purple embroidered kurti, subtle gold chain, small stud earrings, "
-            "clipped wireless lapel microphone, sitting in a warm cinematic teal-and-amber home YouTube news studio "
-            "with soft bokeh lamp and potted plant behind her, natural warm smile, direct eye contact, 85mm lens, 4k"
+            "Ultra-photorealistic 4K television news broadcast frame of a graceful young South Indian Tamil woman "
+            "news anchor in her mid-20s wearing an elegant royal purple embroidered silk saree and subtle gold jewelry, "
+            "seated at a sleek glass newsroom desk in a modern teal-and-warm-amber studio with softly blurred global map "
+            "monitors in background, natural confident warm smile, direct eye contact, 85mm lens"
         ),
-        "portrait_url": "",
+        "portrait_url": "/static/anchors/priya_studio.jpg",
+        "video_preview_url": "/static/anchors/priya_studio.mp4",
+        "voice_sample_url": "/static/anchors/priya_studio_sample.mp3",
         "accent_color": "#9333ea",
-        "greeting_tamil": "வணக்கம் நண்பர்களே! உலகத்தை ஆச்சரியப்படுத்தும் இன்றைய முக்கிய செய்தியை பார்க்கலாம்.",
+        "greeting_tamil": "வணக்கம் நண்பர்களே! நான் பிரியா. குவாண்டம் ஃபேக்ட்ஸ் உலகச் செய்திகளுக்கு வரவேற்கிறோம்.",
         "is_builtin": 1,
     },
     {
         "id": "ananya_desk",
         "name": "Ananya (Breaking News Desk)",
-        "tagline": "Crisp prime-time TV news anchor in royal blue silk saree",
+        "tagline": "Authoritative prime-time TV news anchor in emerald & gold silk saree",
         "tts_voice": "ta-IN-PallaviNeural",
+        "gemini_voice": "Kore",
+        "voice_style": "Crisp, authoritative, prime-time Tamil breaking news TV anchor",
         "tts_rate": "+6%",
         "tts_pitch": "+1Hz",
         "portrait_prompt": (
-            "Ultra-realistic television studio portrait of a poised young South Indian Tamil female news anchor "
-            "wearing a crisp royal blue and gold border silk saree, neat hair, subtle jewelry, seated at a sleek "
-            "modern global newsroom anchor desk with softly blurred world map screens behind her, confident friendly "
-            "expression, professional studio key lighting, 85mm broadcast camera look"
+            "Ultra-photorealistic 4K television breaking news broadcast frame of a poised young South Indian Tamil woman "
+            "news anchor wearing an emerald green and gold silk saree, small bindi, lapel mic, seated at a sleek dark blue "
+            "prime-time newsroom anchor desk with glowing red-and-blue global news monitors blurred behind her, 85mm lens"
         ),
-        "portrait_url": "",
-        "accent_color": "#2563eb",
-        "greeting_tamil": "வணக்கம்! உலக அளவில் இன்று அனைவரையும் திரும்பிப் பார்க்க வைத்த அதிசய செய்தி இதோ.",
+        "portrait_url": "/static/anchors/ananya_desk.jpg",
+        "video_preview_url": "/static/anchors/ananya_desk.mp4",
+        "voice_sample_url": "/static/anchors/ananya_desk_sample.mp3",
+        "accent_color": "#059669",
+        "greeting_tamil": "வணக்கம்! நான் அனன்யா. உலகத்தை அதிர வைத்த இன்றைய முக்கிய செய்தி இதோ.",
         "is_builtin": 1,
     },
     {
         "id": "kavya_tech",
-        "name": "Kavya (Tech & Space Explainer)",
-        "tagline": "Smart modern science/tech host in emerald blazer",
+        "name": "Kavya (Tech & Space Studio)",
+        "tagline": "Energetic modern science & space host in tailored royal navy blazer",
         "tts_voice": "ta-IN-PallaviNeural",
+        "gemini_voice": "Leda",
+        "voice_style": "Energetic, smart, enthusiastic Tamil science and technology show presenter",
         "tts_rate": "+5%",
         "tts_pitch": "+0Hz",
         "portrait_prompt": (
-            "Ultra-realistic portrait of a charismatic young South Indian Tamil woman science and technology presenter "
-            "wearing a smart emerald green blazer over a cream top, subtle earrings, modern minimalist futuristic "
-            "studio background with soft cyan rim lighting, engaging intelligent smile, looking directly into camera, 4k"
+            "Ultra-photorealistic 4K television science and tech show broadcast frame of a charismatic young South Indian Tamil "
+            "woman presenter wearing a royal navy tailored blazer over an ivory top, lapel mic, seated at a futuristic glass desk "
+            "with glowing cyan holograms and space earth screen softly blurred behind her, bright smile, studio lighting"
         ),
-        "portrait_url": "",
-        "accent_color": "#059669",
-        "greeting_tamil": "ஹலோ எவ்ரிஒன்! அறிவியல் மற்றும் டெக்னாலஜி உலகில் நடந்த அசத்தலான புதிய சாதனையைப் பார்ப்போம்.",
+        "portrait_url": "/static/anchors/kavya_tech.jpg",
+        "video_preview_url": "/static/anchors/kavya_tech.mp4",
+        "voice_sample_url": "/static/anchors/kavya_tech_sample.mp3",
+        "accent_color": "#2563eb",
+        "greeting_tamil": "ஹலோ நண்பர்களே! நான் காவியா. அறிவியல் மற்றும் டெக்னாலஜி உலகின் புதிய அதிசயத்தைப் பார்ப்போம்.",
         "is_builtin": 1,
     },
     {
         "id": "meera_docs",
-        "name": "Meera (Mystery & Documentary)",
-        "tagline": "Cinematic documentary narrator in warm maroon attire",
+        "name": "Meera (Documentary Studio)",
+        "tagline": "Calm cinematic documentary narrator in maroon handloom kurti",
         "tts_voice": "ta-IN-PallaviNeural",
+        "gemini_voice": "Sulafat",
+        "voice_style": "Deep, calm, captivating Tamil documentary storyteller",
         "tts_rate": "+0%",
         "tts_pitch": "-2Hz",
         "portrait_prompt": (
-            "Ultra-realistic cinematic portrait of a young South Indian Tamil female documentary storyteller wearing "
-            "a maroon handloom kurti, seated in a cozy atmospheric study with warm tungsten lamp glow and soft "
-            "bookshelf bokeh behind her, expressive thoughtful eyes, natural skin texture, filmic lighting, 85mm lens"
+            "Ultra-photorealistic 4K documentary studio broadcast frame of a young South Indian Tamil female storyteller "
+            "wearing an elegant deep maroon handloom embroidered kurti, lapel mic, seated at a warm wooden desk in a cinematic "
+            "cozy study studio with warm tungsten lamp bokeh and soft teal accent lighting behind her, 85mm cinema lens"
         ),
-        "portrait_url": "",
+        "portrait_url": "/static/anchors/meera_docs.jpg",
+        "video_preview_url": "/static/anchors/meera_docs.mp4",
+        "voice_sample_url": "/static/anchors/meera_docs_sample.mp3",
         "accent_color": "#dc2626",
-        "greeting_tamil": "வணக்கம்! இன்று நாம் பார்க்கப் போகும் இந்த உண்மைச் சம்பவம் உங்களை நிச்சயம் ஆச்சரியப்படுத்தும்.",
+        "greeting_tamil": "வணக்கம்! நான் மீரா. இன்று நாம் பார்க்கப் போகும் இந்த உண்மைக் கதை உங்களை ஆச்சரியப்படுத்தும்.",
         "is_builtin": 1,
     },
 ]
+
+# Legacy dead Space IDs to auto-upgrade on existing DBs
+LEGACY_SETTING_MIGRATIONS = {
+    "hf_talking_head_space": {"TMElyralab/MuseTalk": "local_wav2lip_onnx"},
+    "hf_video_space": {"Lightricks/LTX-Video": "zerogpu-aoti/wan2-2-fp8da-aoti-faster"},
+    "tts_provider": {"edge_tts": "gemini_tts"},
+    "image_provider": {"cloudflare_flux": "cloudflare_lucid"},
+    "gemini_model": {"gemini-2.5-flash": "gemini-flash-latest"},
+    "groq_model": {"llama-3.3-70b-versatile": "openai/gpt-oss-120b"},
+}
 
 
 def utcnow_iso() -> str:
@@ -158,6 +183,12 @@ def get_conn(db_path: Path = DB_PATH):
         conn.close()
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, col: str, ddl: str) -> None:
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if col not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+
 def init_db(db_path: Path = DB_PATH) -> None:
     with get_conn(db_path) as conn:
         conn.executescript(
@@ -173,10 +204,14 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 name TEXT NOT NULL,
                 tagline TEXT NOT NULL DEFAULT '',
                 tts_voice TEXT NOT NULL DEFAULT 'ta-IN-PallaviNeural',
+                gemini_voice TEXT NOT NULL DEFAULT 'Aoede',
+                voice_style TEXT NOT NULL DEFAULT 'Warm, engaging Tamil TV news anchor',
                 tts_rate TEXT NOT NULL DEFAULT '+4%',
                 tts_pitch TEXT NOT NULL DEFAULT '+0Hz',
                 portrait_prompt TEXT NOT NULL DEFAULT '',
                 portrait_url TEXT NOT NULL DEFAULT '',
+                video_preview_url TEXT NOT NULL DEFAULT '',
+                voice_sample_url TEXT NOT NULL DEFAULT '',
                 accent_color TEXT NOT NULL DEFAULT '#9333ea',
                 greeting_tamil TEXT NOT NULL DEFAULT '',
                 is_builtin INTEGER NOT NULL DEFAULT 0,
@@ -222,6 +257,12 @@ def init_db(db_path: Path = DB_PATH) -> None:
             """
         )
 
+        # Seamless schema migration for existing GCP VM SQLite databases
+        _ensure_column(conn, "anchors", "gemini_voice", "TEXT NOT NULL DEFAULT 'Aoede'")
+        _ensure_column(conn, "anchors", "voice_style", "TEXT NOT NULL DEFAULT 'Warm, engaging Tamil TV news anchor'")
+        _ensure_column(conn, "anchors", "video_preview_url", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "anchors", "voice_sample_url", "TEXT NOT NULL DEFAULT ''")
+
         now = utcnow_iso()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -229,29 +270,56 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 (key, json.dumps(val, ensure_ascii=False), now),
             )
 
+        # Auto-migrate known broken legacy settings (dead HF Spaces / deprecated models)
+        for key, replacements in LEGACY_SETTING_MIGRATIONS.items():
+            row = conn.execute("SELECT value_json FROM settings WHERE key = ?", (key,)).fetchone()
+            if row:
+                try:
+                    cur_val = json.loads(row["value_json"])
+                except Exception:
+                    cur_val = row["value_json"]
+                if cur_val in replacements:
+                    conn.execute(
+                        "UPDATE settings SET value_json = ?, updated_at = ? WHERE key = ?",
+                        (json.dumps(replacements[cur_val], ensure_ascii=False), now, key),
+                    )
+
         for anchor in DEFAULT_ANCHORS:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO anchors
-                (id, name, tagline, tts_voice, tts_rate, tts_pitch, portrait_prompt,
-                 portrait_url, accent_color, greeting_tamil, is_builtin, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    anchor["id"],
-                    anchor["name"],
-                    anchor["tagline"],
-                    anchor["tts_voice"],
-                    anchor["tts_rate"],
-                    anchor["tts_pitch"],
-                    anchor["portrait_prompt"],
-                    anchor["portrait_url"],
-                    anchor["accent_color"],
-                    anchor["greeting_tamil"],
-                    anchor["is_builtin"],
-                    now,
-                ),
-            )
+            existing = conn.execute("SELECT portrait_url, video_preview_url, voice_sample_url FROM anchors WHERE id = ?", (anchor["id"],)).fetchone()
+            if not existing:
+                conn.execute(
+                    """
+                    INSERT INTO anchors
+                    (id, name, tagline, tts_voice, gemini_voice, voice_style, tts_rate, tts_pitch,
+                     portrait_prompt, portrait_url, video_preview_url, voice_sample_url,
+                     accent_color, greeting_tamil, is_builtin, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        anchor["id"], anchor["name"], anchor["tagline"], anchor["tts_voice"],
+                        anchor["gemini_voice"], anchor["voice_style"], anchor["tts_rate"], anchor["tts_pitch"],
+                        anchor["portrait_prompt"], anchor["portrait_url"], anchor["video_preview_url"],
+                        anchor["voice_sample_url"], anchor["accent_color"], anchor["greeting_tamil"],
+                        anchor["is_builtin"], now,
+                    ),
+                )
+            else:
+                # Populate upgraded built-in animated video previews & voices if empty on existing VM DB
+                conn.execute(
+                    """
+                    UPDATE anchors SET
+                        portrait_url = CASE WHEN portrait_url = '' THEN ? ELSE portrait_url END,
+                        video_preview_url = CASE WHEN video_preview_url = '' THEN ? ELSE video_preview_url END,
+                        voice_sample_url = CASE WHEN voice_sample_url = '' THEN ? ELSE voice_sample_url END,
+                        gemini_voice = CASE WHEN gemini_voice = '' OR gemini_voice = 'Aoede' THEN ? ELSE gemini_voice END,
+                        voice_style = CASE WHEN voice_style = '' THEN ? ELSE voice_style END
+                    WHERE id = ?
+                    """,
+                    (
+                        anchor["portrait_url"], anchor["video_preview_url"], anchor["voice_sample_url"],
+                        anchor["gemini_voice"], anchor["voice_style"], anchor["id"],
+                    ),
+                )
 
 
 def get_all_settings(db_path: Path = DB_PATH) -> dict[str, Any]:
@@ -299,17 +367,22 @@ def upsert_anchor(anchor: dict[str, Any], db_path: Path = DB_PATH) -> dict[str, 
         conn.execute(
             """
             INSERT INTO anchors
-            (id, name, tagline, tts_voice, tts_rate, tts_pitch, portrait_prompt,
-             portrait_url, accent_color, greeting_tamil, is_builtin, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (id, name, tagline, tts_voice, gemini_voice, voice_style, tts_rate, tts_pitch,
+             portrait_prompt, portrait_url, video_preview_url, voice_sample_url,
+             accent_color, greeting_tamil, is_builtin, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name=excluded.name,
                 tagline=excluded.tagline,
                 tts_voice=excluded.tts_voice,
+                gemini_voice=excluded.gemini_voice,
+                voice_style=excluded.voice_style,
                 tts_rate=excluded.tts_rate,
                 tts_pitch=excluded.tts_pitch,
                 portrait_prompt=excluded.portrait_prompt,
                 portrait_url=excluded.portrait_url,
+                video_preview_url=excluded.video_preview_url,
+                voice_sample_url=excluded.voice_sample_url,
                 accent_color=excluded.accent_color,
                 greeting_tamil=excluded.greeting_tamil
             """,
@@ -318,10 +391,14 @@ def upsert_anchor(anchor: dict[str, Any], db_path: Path = DB_PATH) -> dict[str, 
                 anchor["name"],
                 anchor.get("tagline", ""),
                 anchor.get("tts_voice", "ta-IN-PallaviNeural"),
+                anchor.get("gemini_voice", "Aoede"),
+                anchor.get("voice_style", "Warm, engaging Tamil TV news anchor"),
                 anchor.get("tts_rate", "+4%"),
                 anchor.get("tts_pitch", "+0Hz"),
                 anchor.get("portrait_prompt", ""),
                 anchor.get("portrait_url", ""),
+                anchor.get("video_preview_url", ""),
+                anchor.get("voice_sample_url", ""),
                 anchor.get("accent_color", "#9333ea"),
                 anchor.get("greeting_tamil", ""),
                 int(anchor.get("is_builtin", 0)),

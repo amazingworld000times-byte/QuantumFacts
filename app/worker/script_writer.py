@@ -105,23 +105,35 @@ Return ONLY valid JSON matching this exact schema:
 
 
 async def _call_gemini(prompt: str, model: str) -> str:
+    import asyncio
+
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0.75,
-            "responseMimeType": "application/json",
-        },
-    }
-    async with httpx.AsyncClient(timeout=90.0) as client:
-        resp = await client.post(url, json=payload)
-        if resp.status_code != 200:
-            raise RuntimeError(f"Gemini API error {resp.status_code}: {resp.text[:300]}")
-        data = resp.json()
-        return data["candidates"][0]["content"]["parts"][0]["text"]
+    # Try requested model + resilient fallback model on transient 503/429
+    models_to_try = [model] + ([m for m in ("gemini-flash-latest", "gemini-3.1-flash-lite") if m != model])
+    last_err: Exception | None = None
+    async with httpx.AsyncClient(timeout=95.0) as client:
+        for mdl in models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.75,
+                    "responseMimeType": "application/json",
+                },
+            }
+            for attempt in range(2):
+                resp = await client.post(url, json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    return data["candidates"][0]["content"]["parts"][0]["text"]
+                last_err = RuntimeError(f"Gemini API ({mdl}) error {resp.status_code}: {resp.text[:250]}")
+                if resp.status_code in (429, 500, 503):
+                    await asyncio.sleep(2.5 * (attempt + 1))
+                    continue
+                break
+    raise RuntimeError(str(last_err or "Gemini API failed"))
 
 
 async def _call_groq(prompt: str, model: str) -> str:

@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from app.config import BASE_DIR, TMP_JOBS_DIR
+from app.config import TMP_JOBS_DIR
 from app.worker.cleanup import delete_job_workspace
 from app.worker.graphics import (
     render_broadcast_overlay_png,
@@ -28,12 +28,12 @@ from app.worker.video_assembler import (
     concatenate_clips,
 )
 from app.worker.visual_engine import (
-    acquire_anchor_portrait,
+    acquire_anchor_assets,
     acquire_scene_image,
     fetch_pexels_video,
     fetch_pixabay_video,
-    generate_hf_broll_video_clip,
-    generate_hf_talking_head_clip,
+    generate_hf_i2v_clip,
+    generate_talking_anchor_clip,
 )
 from app.worker.youtube_uploader import upload_video_to_youtube
 
@@ -86,6 +86,7 @@ async def _prepare_visual_for_scene(
     audio_path: Path,
     work_dir: Path,
     anchor_portrait: Path,
+    anchor_loop_mp4: Path | None,
     story: NewsStory,
     config: dict[str, Any],
     ai_broll_budget: list[int],
@@ -94,33 +95,41 @@ async def _prepare_visual_for_scene(
     Returns (asset_path, is_video, is_anchor_fallback_waveform).
     """
     stype = scene.get("type", "graphic")
-    image_provider = config.get("image_provider", "cloudflare_flux")
+    image_provider = config.get("image_provider", "cloudflare_lucid")
     hf_timeout = int(config.get("hf_space_timeout_sec", 180))
     accent_color = config.get("anchor", {}).get("accent_color", "#9333ea")
-    channel_name = config.get("channel_display_name", "Tamil World Pulse AI")
+    channel_name = config.get("channel_display_name", "QuantumFacts")
 
     if stype == "anchor":
-        hf_clip = generate_hf_talking_head_clip(
-            space_id=config.get("hf_talking_head_space", "TMElyralab/MuseTalk"),
-            api_name=config.get("hf_talking_head_api_name", ""),
-            portrait_path=anchor_portrait,
+        talking_clip = generate_talking_anchor_clip(
+            anchor_portrait=anchor_portrait,
+            anchor_loop_mp4=anchor_loop_mp4,
             audio_path=audio_path,
-            out_mp4=work_dir / f"scene_{scene_idx:02d}_anchor_hf.mp4",
+            out_mp4=work_dir / f"scene_{scene_idx:02d}_anchor_talking.mp4",
+            engine_choice=config.get("hf_talking_head_space", "local_wav2lip_onnx"),
             timeout_sec=hf_timeout,
         )
-        if hf_clip and hf_clip.exists():
-            return hf_clip, True, False
-        # Graceful broadcast fallback: anchor portrait with Ken Burns + live speaking waveform
+        if talking_clip and talking_clip.exists():
+            return talking_clip, True, False
         return anchor_portrait, False, True
 
+    # Acquire photorealistic 16:9 topic image first (used for Wan 2.2 I2V, stat card, or Ken Burns)
+    raw_img = await acquire_scene_image(
+        prompt=scene.get("visual_prompt") or story.title,
+        out_path=work_dir / f"scene_{scene_idx:02d}_raw.jpg",
+        image_provider=image_provider,
+        fallback_urls=story.image_urls,
+    )
+
     if stype == "broll_video":
-        # 1. Try Hugging Face Free Short-Video Space (if within per-video clip budget)
+        # 1. Animate our photorealistic scene image into a REAL moving cinematic video clip via Free Wan 2.2 / LTX!
         if ai_broll_budget[0] > 0:
-            ai_vid = generate_hf_broll_video_clip(
-                space_id=config.get("hf_video_space", "Lightricks/LTX-Video"),
-                api_name=config.get("hf_video_api_name", ""),
-                prompt=scene.get("visual_prompt", story.title),
-                out_mp4=work_dir / f"scene_{scene_idx:02d}_hf_broll.mp4",
+            ai_vid = generate_hf_i2v_clip(
+                space_id=config.get("hf_video_space", "zerogpu-aoti/wan2-2-fp8da-aoti-faster"),
+                image_path=raw_img,
+                prompt=f"{scene.get('visual_prompt', story.title)}, smooth cinematic documentary camera motion, realistic motion",
+                out_mp4=work_dir / f"scene_{scene_idx:02d}_ai_broll.mp4",
+                duration_seconds=4.0,
                 timeout_sec=hf_timeout,
             )
             if ai_vid and ai_vid.exists():
@@ -135,14 +144,6 @@ async def _prepare_visual_for_scene(
                 stock_mp4 = await fetch_pixabay_video(q, work_dir / f"scene_{scene_idx:02d}_stock.mp4")
             if stock_mp4 and stock_mp4.exists():
                 return stock_mp4, True, False
-
-    # 3. Editorial image / stat card
-    raw_img = await acquire_scene_image(
-        prompt=scene.get("visual_prompt") or story.title,
-        out_path=work_dir / f"scene_{scene_idx:02d}_raw.jpg",
-        image_provider=image_provider,
-        fallback_urls=story.image_urls,
-    )
 
     if stype == "stat_card" or raw_img is None:
         card = render_stat_card_image(
@@ -172,8 +173,11 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
     delete_after = bool(config.get("delete_source_after_upload", True))
     anchor = config.get("anchor", {})
     accent_color = anchor.get("accent_color", "#9333ea")
-    channel_name = config.get("channel_display_name", "Tamil World Pulse AI")
-    anchor_name = anchor.get("name", "Priya AI")
+    channel_name = config.get("channel_display_name", "QuantumFacts")
+    anchor_name = anchor.get("name", "Priya")
+    tts_provider = config.get("tts_provider", "gemini_tts")
+    gemini_voice = anchor.get("gemini_voice", "Aoede")
+    voice_style = anchor.get("voice_style", "Warm, engaging Tamil TV news anchor")
 
     result: dict[str, Any] = {
         "status": "running",
@@ -216,30 +220,39 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             local_db=local_db,
         )
 
-        # 2. Generate structured Tamil storyboard JSON via Free Gemini / Groq
-        log("Step 2/7: Writing Tamil script & visual storyboard...")
+        # 2. Generate structured Tamil storyboard JSON via Free Gemini (with retries + Groq fallback)
+        log("Step 2/7: Writing Tamil broadcast script & visual storyboard...")
         storyboard = await generate_storyboard(story, config)
         scenes = storyboard.get("scenes", [])
         short_scenes = storyboard.get("short_scenes", scenes[:3])
         log(f"Storyboard ready: {len(scenes)} long scenes, {len(short_scenes)} short scenes.")
 
-        # 3. Acquire AI Tamil Girl Anchor portrait
-        log(f"Step 3/7: Preparing AI Tamil anchor portrait ({anchor_name})...")
-        anchor_portrait = await acquire_anchor_portrait(
+        # 3. Acquire AI Tamil Anchor portrait + pre-animated Wan 2.2 studio loop
+        log(f"Step 3/7: Preparing AI Tamil anchor studio assets ({anchor_name})...")
+        anchor_portrait, anchor_loop_mp4 = await acquire_anchor_assets(
             anchor,
-            work_dir / "anchor_portrait.jpg",
-            image_provider=config.get("image_provider", "cloudflare_flux"),
+            work_dir,
+            image_provider=config.get("image_provider", "cloudflare_lucid"),
+        )
+        log(f"Anchor assets ready (animated_loop={'YES' if anchor_loop_mp4 else 'NO'}).")
+
+        # Generate one hero story graphic upfront so even Scene 1 Anchor has a live TV Newsroom PiP monitor!
+        hero_pip_img = await acquire_scene_image(
+            prompt=f"Editorial news broadcast photograph illustrating {story.title}",
+            out_path=work_dir / "hero_pip_graphic.jpg",
+            image_provider=config.get("image_provider", "cloudflare_lucid"),
+            fallback_urls=story.image_urls,
         )
 
         ai_broll_budget = [int(config.get("ai_broll_clip_count", 3))]
-        first_topic_image: Path | None = None
+        first_topic_image: Path | None = hero_pip_img
         final_long_mp4: Path | None = None
         final_short_mp4: Path | None = None
 
-        # 4. Build Long-Form 16:9 Video (if mode is long or both)
+        # 4. Build Long-Form 16:9 Broadcast Video
         if video_mode in ("long", "both"):
             await report_status(job_id, {"status": "rendering_long_video", "logs": "\n".join(log_lines)}, local_db=local_db)
-            log("Step 4/7: Synthesizing Tamil voiceover & assembling Long-Form (16:9) scenes...")
+            log(f"Step 4/7: Synthesizing expressive Tamil voiceover ({tts_provider}/{gemini_voice}) & rendering Long-Form 16:9...")
             long_clips: list[Path] = []
             srt_entries: list[dict[str, Any]] = []
 
@@ -248,8 +261,10 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 dur = await synthesize_scene_audio(
                     sc.get("narration", ""),
                     audio_path,
-                    provider=config.get("tts_provider", "edge_tts"),
+                    provider=tts_provider,
                     voice=anchor.get("tts_voice", "ta-IN-PallaviNeural"),
+                    gemini_voice=gemini_voice,
+                    voice_style=voice_style,
                     rate=anchor.get("tts_rate", "+4%"),
                     pitch=anchor.get("tts_pitch", "+0Hz"),
                 )
@@ -261,6 +276,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                     audio_path=audio_path,
                     work_dir=work_dir,
                     anchor_portrait=anchor_portrait,
+                    anchor_loop_mp4=anchor_loop_mp4,
                     story=story,
                     config=config,
                     ai_broll_budget=ai_broll_budget,
@@ -268,15 +284,16 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 if not is_video and sc.get("type") != "anchor" and first_topic_image is None:
                     first_topic_image = asset_path
 
+                is_anchor_scene = sc.get("type") == "anchor"
                 overlay_png = render_broadcast_overlay_png(
                     work_dir / f"long_overlay_{idx:02d}.png",
                     width=1920,
                     height=1080,
                     headline=sc.get("on_screen_headline", story.title),
                     channel_name=channel_name,
-                    badge_text="WORLD STORY • AI ANCHOR" if sc.get("type") == "anchor" else "WORLD BRIEFING • TAMIL",
+                    badge_text="LIVE • AI NEWS ANCHOR" if is_anchor_scene else "WORLD BRIEFING • TAMIL",
                     accent_color=accent_color,
-                    anchor_label=anchor_name if sc.get("type") == "anchor" else "",
+                    anchor_label=anchor_name if is_anchor_scene else "",
                 )
                 clip_out = work_dir / f"long_clip_{idx:02d}.mp4"
                 if is_video:
@@ -286,6 +303,8 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                         overlay_png=overlay_png,
                         out_mp4=clip_out,
                         duration=dur,
+                        pip_image_path=first_topic_image if is_anchor_scene else None,
+                        accent_color=accent_color,
                     )
                 else:
                     build_image_scene_clip(
@@ -294,6 +313,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                         overlay_png=overlay_png,
                         out_mp4=clip_out,
                         duration=dur,
+                        motion_style=idx,
                         add_waveform=use_wave,
                         accent_color=accent_color,
                     )
@@ -303,10 +323,10 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             final_long_mp4 = concatenate_clips(long_clips, work_dir / "final_long.mp4", srt_path=srt_path)
             log(f"Long-Form video rendered: {final_long_mp4.name} ({final_long_mp4.stat().st_size / (1024*1024):.2f} MB)")
 
-        # 5. Build Vertical 9:16 YouTube Short (if mode is short or both)
+        # 5. Build Vertical 9:16 YouTube Short (with Lip-Synced AI Anchor!)
         if video_mode in ("short", "both"):
             await report_status(job_id, {"status": "rendering_short_video", "logs": "\n".join(log_lines)}, local_db=local_db)
-            log("Step 5/7: Rendering vertical YouTube Short (9:16, <= 58s)...")
+            log("Step 5/7: Rendering vertical YouTube Short (9:16, <= 58s) with lip-synced Tamil anchor...")
             max_short_sec = min(58.0, float(config.get("target_short_seconds", 55)))
             short_clips: list[Path] = []
             short_srt_entries: list[dict[str, Any]] = []
@@ -319,8 +339,10 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 dur = await synthesize_scene_audio(
                     sc.get("narration", ""),
                     audio_path,
-                    provider=config.get("tts_provider", "edge_tts"),
+                    provider=tts_provider,
                     voice=anchor.get("tts_voice", "ta-IN-PallaviNeural"),
+                    gemini_voice=gemini_voice,
+                    voice_style=voice_style,
                     rate=anchor.get("tts_rate", "+6%"),
                     pitch=anchor.get("tts_pitch", "+0Hz"),
                 )
@@ -331,13 +353,12 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 elapsed += seg_dur
                 short_srt_entries.append({"duration": seg_dur, "narration": sc.get("narration", "")})
 
-                # Top visual: topic graphic or stock clip
-                top_img = first_topic_image
-                if not top_img or idx > 1:
+                top_img = first_topic_image if idx == 1 else None
+                if not top_img:
                     top_img = await acquire_scene_image(
                         prompt=sc.get("visual_prompt") or story.title,
                         out_path=work_dir / f"short_top_{idx:02d}.jpg",
-                        image_provider=config.get("image_provider", "cloudflare_flux"),
+                        image_provider=config.get("image_provider", "cloudflare_lucid"),
                         fallback_urls=story.image_urls,
                         width=1080,
                         height=960,
@@ -353,21 +374,17 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                         channel_name=channel_name,
                     )
 
-                # Bottom visual: Try HF talking-head on first hook segment, fallback to anchor portrait
-                anchor_asset = anchor_portrait
-                anchor_is_vid = False
-                if idx == 1:
-                    hf_short_anchor = generate_hf_talking_head_clip(
-                        space_id=config.get("hf_talking_head_space", "TMElyralab/MuseTalk"),
-                        api_name=config.get("hf_talking_head_api_name", ""),
-                        portrait_path=anchor_portrait,
-                        audio_path=audio_path,
-                        out_mp4=work_dir / "short_anchor_hf.mp4",
-                        timeout_sec=int(config.get("hf_space_timeout_sec", 180)),
-                    )
-                    if hf_short_anchor and hf_short_anchor.exists():
-                        anchor_asset = hf_short_anchor
-                        anchor_is_vid = True
+                # Real lip-synced Tamil anchor on EVERY Short segment via unlimited CPU Wav2Lip ONNX!
+                anchor_talking = generate_talking_anchor_clip(
+                    anchor_portrait=anchor_portrait,
+                    anchor_loop_mp4=anchor_loop_mp4,
+                    audio_path=audio_path,
+                    out_mp4=work_dir / f"short_anchor_{idx:02d}.mp4",
+                    engine_choice=config.get("hf_talking_head_space", "local_wav2lip_onnx"),
+                    timeout_sec=int(config.get("hf_space_timeout_sec", 180)),
+                )
+                anchor_asset = anchor_talking if (anchor_talking and anchor_talking.exists()) else (anchor_loop_mp4 or anchor_portrait)
+                anchor_is_vid = anchor_asset.suffix.lower() == ".mp4"
 
                 s_clip = build_vertical_short_split_clip(
                     top_visual_path=top_img,
@@ -460,13 +477,11 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
         result["error_message"] = str(exc)
         log(f"ERROR: {exc}")
     finally:
-        # ALWAYS delete source clips, audio, images, and rendered MP4s to save server disk space!
         if delete_after:
             deleted, freed_mb = delete_job_workspace(work_dir)
             result["source_deleted"] = 1 if deleted else 0
             result["freed_mb"] = freed_mb
             log(f"Step 7/7: Source & rendered media deleted={deleted} (freed {freed_mb:.2f} MB).")
-            # Also remove temporary job config file if local
             cfg_tmp = TMP_JOBS_DIR / f"{job_id}_config.json"
             if cfg_tmp.exists():
                 cfg_tmp.unlink(missing_ok=True)

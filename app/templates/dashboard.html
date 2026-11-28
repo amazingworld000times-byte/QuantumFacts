@@ -19,9 +19,12 @@
         </div>
       </div>
 
-      <div class="flex items-center gap-3">
-        <span id="hdr-git-badge" class="hidden sm:inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full badge-info">git: loading...</span>
-        <span class="text-xs text-slate-400">Signed in as <strong class="text-slate-200">{{ username }}</strong></span>
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span id="hdr-git-badge" class="hidden md:inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full badge-info">git: loading...</span>
+        <button id="btn-hdr-git-pull" type="button" class="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white shadow transition">
+          ⬇️ Update from GitHub
+        </button>
+        <span class="hidden sm:inline text-xs text-slate-400">Signed in as <strong class="text-slate-200">{{ username }}</strong></span>
         <form method="post" action="/logout">
           <button class="text-xs px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-300">Logout</button>
         </form>
@@ -161,7 +164,17 @@
             <input id="edit-anchor-name" type="text" class="w-full rounded-xl px-3 py-2 text-sm" placeholder="e.g. Divya (Science Desk)" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Free Tamil TTS Voice (edge-tts)</label>
+            <label class="block text-xs text-slate-400 mb-1">Gemini Expressive Voice (Primary Free)</label>
+            <select id="edit-anchor-gemini-voice" class="w-full rounded-xl px-3 py-2 text-sm">
+              <option value="Aoede">Aoede (Warm Charismatic Tamil News Anchor)</option>
+              <option value="Kore">Kore (Crisp Prime-Time Breaking News Anchor)</option>
+              <option value="Leda">Leda (Energetic Tech & Science Presenter)</option>
+              <option value="Sulafat">Sulafat (Calm Deep Documentary Storyteller)</option>
+              <option value="Zephyr">Zephyr (Bright Friendly Explainer)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Fallback Edge TTS Voice (Free Backup)</label>
             <select id="edit-anchor-voice" class="w-full rounded-xl px-3 py-2 text-sm">
               <option value="ta-IN-PallaviNeural">ta-IN-PallaviNeural (Tamil Female - Free)</option>
               <option value="ta-IN-ValluvarNeural">ta-IN-ValluvarNeural (Tamil Male - Free)</option>
@@ -178,12 +191,15 @@
             <input id="edit-anchor-tagline" type="text" class="w-full rounded-xl px-3 py-2 text-sm" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Speech Rate (e.g. +4%)</label>
-            <input id="edit-anchor-rate" type="text" value="+4%" class="w-full rounded-xl px-3 py-2 text-sm" />
+            <label class="block text-xs text-slate-400 mb-1">Voice Style Direction</label>
+            <input id="edit-anchor-style" type="text" value="Warm, engaging Tamil TV news anchor" class="w-full rounded-xl px-3 py-2 text-sm" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Speech Pitch (e.g. +0Hz)</label>
-            <input id="edit-anchor-pitch" type="text" value="+0Hz" class="w-full rounded-xl px-3 py-2 text-sm" />
+            <label class="block text-xs text-slate-400 mb-1">Speech Rate / Pitch (fallback)</label>
+            <div class="flex gap-2">
+              <input id="edit-anchor-rate" type="text" value="+4%" class="w-1/2 rounded-xl px-3 py-2 text-sm" />
+              <input id="edit-anchor-pitch" type="text" value="+0Hz" class="w-1/2 rounded-xl px-3 py-2 text-sm" />
+            </div>
           </div>
         </div>
         <div class="mt-4 space-y-3">
@@ -191,9 +207,15 @@
             <label class="block text-xs text-slate-400 mb-1">Tamil Intro Greeting Style</label>
             <input id="edit-anchor-greeting" type="text" class="w-full rounded-xl px-3 py-2 text-sm" />
           </div>
-          <div>
-            <label class="block text-xs text-slate-400 mb-1">Custom Portrait URL (Optional — leave blank to auto-generate with free Cloudflare Flux)</label>
-            <input id="edit-anchor-url" type="text" class="w-full rounded-xl px-3 py-2 text-sm" placeholder="https://... or upload below" />
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Portrait Image URL (Optional)</label>
+              <input id="edit-anchor-url" type="text" class="w-full rounded-xl px-3 py-2 text-sm" placeholder="/static/anchors/... or https://..." />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Animated Studio Loop Video URL (Optional)</label>
+              <input id="edit-anchor-video-url" type="text" class="w-full rounded-xl px-3 py-2 text-sm" placeholder="/static/anchors/...mp4" />
+            </div>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">AI Portrait Generation Prompt (English)</label>
@@ -446,15 +468,16 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Free Tamil TTS Engine</label>
             <select id="set-tts-provider" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="edge_tts">edge-tts (100% Free, Zero Key, Tamil Neural)</option>
+              <option value="gemini_tts">Gemini 2.5 Flash Expressive TTS (Best Tamil Broadcast Voice - Free!)</option>
+              <option value="edge_tts">edge-tts (Unlimited Backup, Tamil Neural)</option>
               <option value="google_cloud_tts">Google Cloud TTS Always Free (1M chars/mo)</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Free Image Generator</label>
+            <label class="block text-xs text-slate-400 mb-1">Free Photorealistic Image Generator</label>
             <select id="set-image-provider" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="cloudflare_flux">Cloudflare Workers AI Flux (10K neurons/day free)</option>
-              <option value="pollinations">Pollinations.ai (Zero-Key Free)</option>
+              <option value="cloudflare_lucid">Cloudflare Leonardo Lucid Origin + Phoenix + HF FLUX (Best Free!)</option>
+              <option value="hf_flux">Hugging Face Free FLUX.1-schnell Space</option>
               <option value="stock_only">Wikimedia / Stock Photos + News Cards Only</option>
             </select>
           </div>
@@ -469,12 +492,12 @@
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-t border-slate-800 pt-4">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Hugging Face Talking-Head Space (Free)</label>
-            <input id="set-hf-anchor-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="TMElyralab/MuseTalk" />
+            <label class="block text-xs text-slate-400 mb-1">AI Anchor Lip-Sync Engine (Free)</label>
+            <input id="set-hf-anchor-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="local_wav2lip_onnx" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Hugging Face Short Video Space (Free)</label>
-            <input id="set-hf-video-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="Lightricks/LTX-Video" />
+            <label class="block text-xs text-slate-400 mb-1">Hugging Face Short AI Video Space (Free I2V)</label>
+            <input id="set-hf-video-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="zerogpu-aoti/wan2-2-fp8da-aoti-faster" />
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">HF Space Timeout (seconds, auto-fallback after)</label>

@@ -69,6 +69,17 @@ function renderOverview() {
     ? `${git.branch}@${git.commit}${git.behind_count > 0 ? ` (${git.behind_count} behind)` : " (up-to-date)"}`
     : "git: local";
 
+  const hdrPullBtn = document.getElementById("btn-hdr-git-pull");
+  if (hdrPullBtn) {
+    if (git.behind_count > 0) {
+      hdrPullBtn.textContent = `⬇️ Update Available (${git.behind_count})`;
+      hdrPullBtn.classList.add("animate-pulse");
+    } else {
+      hdrPullBtn.textContent = "⬇️ Update from GitHub";
+      hdrPullBtn.classList.remove("animate-pulse");
+    }
+  }
+
   // Quick-run dropdowns
   document.getElementById("run-video-mode").value = settings.video_mode || "both";
   document.getElementById("run-backend").value = settings.execution_backend || "github_actions";
@@ -118,30 +129,50 @@ function renderOverview() {
     .join("");
 }
 
+let ACTIVE_AUDIO = null;
+function playVoiceSample(url, btnEl) {
+  if (ACTIVE_AUDIO) {
+    ACTIVE_AUDIO.pause();
+    ACTIVE_AUDIO = null;
+  }
+  const audio = new Audio(url);
+  ACTIVE_AUDIO = audio;
+  const orig = btnEl.textContent;
+  btnEl.textContent = "🔊 Playing Tamil Voice...";
+  audio.onended = () => { btnEl.textContent = orig; };
+  audio.onerror = () => { btnEl.textContent = orig; showToast("Voice sample unavailable.", false); };
+  audio.play().catch(() => { btnEl.textContent = orig; });
+}
+
 function renderAnchors() {
   const { anchors, settings } = STATE;
   const grid = document.getElementById("anchors-grid");
   grid.innerHTML = anchors
     .map((a) => {
       const selected = a.id === settings.selected_anchor_id;
+      const previewMedia = a.video_preview_url
+        ? `<video src="${escapeHtml(a.video_preview_url)}" poster="${escapeHtml(a.portrait_url || "")}" autoplay loop muted playsinline class="w-full aspect-video object-cover rounded-xl border border-slate-800 bg-slate-950"></video>`
+        : a.portrait_url
+          ? `<img src="${escapeHtml(a.portrait_url)}" class="w-full aspect-video object-cover rounded-xl border border-slate-800 bg-slate-950" />`
+          : `<div class="w-full aspect-video rounded-xl flex items-center justify-center text-4xl font-bold text-white" style="background:${escapeHtml(a.accent_color || "#9333ea")}">${escapeHtml((a.name || "A")[0])}</div>`;
       return `
         <div class="anchor-card glass-card rounded-2xl p-4 flex flex-col justify-between gap-3 ${selected ? "selected" : ""}">
-          <div class="flex items-start gap-3">
-            <div class="w-14 h-14 rounded-xl flex-shrink-0 flex items-center justify-center text-xl font-bold text-white overflow-hidden" style="background:${escapeHtml(a.accent_color || "#9333ea")}">
-              ${a.portrait_url ? `<img src="${escapeHtml(a.portrait_url)}" class="w-full h-full object-cover" />` : escapeHtml((a.name || "A")[0])}
+          <div class="relative">
+            ${previewMedia}
+            <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+              ${a.video_preview_url ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-red-600/90 text-white font-bold tracking-wide">● LIVE ANIMATED</span>' : ""}
+              ${selected ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600/95 text-white font-bold">✓ ACTIVE</span>' : ""}
             </div>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <h3 class="font-bold text-white truncate">${escapeHtml(a.name)}</h3>
-                ${selected ? '<span class="text-[10px] px-2 py-0.5 rounded-full badge-ok">ACTIVE</span>' : ""}
-              </div>
-              <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(a.tagline)}</p>
-              <div class="text-[11px] text-slate-500 mt-1 font-mono">${escapeHtml(a.tts_voice)} (${escapeHtml(a.tts_rate)})</div>
-            </div>
+            ${a.voice_sample_url ? `<button type="button" onclick="playVoiceSample('${escapeHtml(a.voice_sample_url)}', this)" class="absolute bottom-2.5 right-2.5 px-3 py-1.5 rounded-lg bg-slate-950/85 hover:bg-purple-600 text-xs font-semibold text-white border border-slate-700 backdrop-blur transition">🔊 Hear Tamil Voice</button>` : ""}
+          </div>
+          <div class="min-w-0">
+            <h3 class="font-bold text-white text-base truncate">${escapeHtml(a.name)}</h3>
+            <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(a.tagline)}</p>
+            <div class="text-[11px] text-purple-300 mt-1 font-mono">Gemini Voice: ${escapeHtml(a.gemini_voice || "Aoede")} • Fallback: ${escapeHtml(a.tts_voice)}</div>
           </div>
           <div class="text-xs text-slate-300 bg-slate-900/70 rounded-xl p-2.5 italic">“${escapeHtml(a.greeting_tamil)}”</div>
           <div class="flex items-center justify-between pt-1">
-            <button onclick="selectAnchor('${escapeHtml(a.id)}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${
+            <button onclick="selectAnchor('${escapeHtml(a.id)}')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
               selected ? "bg-emerald-600/20 text-emerald-300 border border-emerald-500/40" : "bg-purple-600 hover:bg-purple-500 text-white"
             }">${selected ? "Selected Default" : "Set as Active Anchor"}</button>
             <div class="flex gap-2">
@@ -202,11 +233,11 @@ function renderSettingsForms() {
   document.getElementById("set-llm-primary").value = s.llm_primary || "gemini";
   document.getElementById("set-gemini-model").value = s.gemini_model || "gemini-flash-latest";
   document.getElementById("set-groq-model").value = s.groq_model || "openai/gpt-oss-120b";
-  document.getElementById("set-tts-provider").value = s.tts_provider || "edge_tts";
-  document.getElementById("set-image-provider").value = s.image_provider || "cloudflare_flux";
+  document.getElementById("set-tts-provider").value = s.tts_provider || "gemini_tts";
+  document.getElementById("set-image-provider").value = s.image_provider || "cloudflare_lucid";
   document.getElementById("set-enable-stock").checked = !!s.enable_stock_broll;
-  document.getElementById("set-hf-anchor-space").value = s.hf_talking_head_space || "TMElyralab/MuseTalk";
-  document.getElementById("set-hf-video-space").value = s.hf_video_space || "Lightricks/LTX-Video";
+  document.getElementById("set-hf-anchor-space").value = s.hf_talking_head_space || "local_wav2lip_onnx";
+  document.getElementById("set-hf-video-space").value = s.hf_video_space || "zerogpu-aoti/wan2-2-fp8da-aoti-faster";
   document.getElementById("set-hf-timeout").value = s.hf_space_timeout_sec || 180;
 }
 
@@ -265,12 +296,15 @@ function openAnchorEditor(id = "") {
   document.getElementById("edit-anchor-id").value = existing ? existing.id : "";
   document.getElementById("edit-anchor-name").value = existing ? existing.name : "";
   document.getElementById("edit-anchor-tagline").value = existing ? existing.tagline : "";
+  document.getElementById("edit-anchor-gemini-voice").value = existing ? (existing.gemini_voice || "Aoede") : "Aoede";
   document.getElementById("edit-anchor-voice").value = existing ? existing.tts_voice : "ta-IN-PallaviNeural";
+  document.getElementById("edit-anchor-style").value = existing ? (existing.voice_style || "Warm, engaging Tamil TV news anchor") : "Warm, engaging Tamil TV news anchor";
   document.getElementById("edit-anchor-color").value = existing ? existing.accent_color : "#9333ea";
   document.getElementById("edit-anchor-rate").value = existing ? existing.tts_rate : "+4%";
   document.getElementById("edit-anchor-pitch").value = existing ? existing.tts_pitch : "+0Hz";
   document.getElementById("edit-anchor-greeting").value = existing ? existing.greeting_tamil : "வணக்கம் நண்பர்களே!";
   document.getElementById("edit-anchor-url").value = existing ? existing.portrait_url : "";
+  document.getElementById("edit-anchor-video-url").value = existing ? (existing.video_preview_url || "") : "";
   document.getElementById("edit-anchor-prompt").value = existing ? existing.portrait_prompt : "";
   editor.classList.remove("hidden");
   editor.scrollIntoView({ behavior: "smooth" });
@@ -355,12 +389,15 @@ document.addEventListener("DOMContentLoaded", () => {
           id: document.getElementById("edit-anchor-id").value,
           name: document.getElementById("edit-anchor-name").value,
           tagline: document.getElementById("edit-anchor-tagline").value,
+          gemini_voice: document.getElementById("edit-anchor-gemini-voice").value,
+          voice_style: document.getElementById("edit-anchor-style").value,
           tts_voice: document.getElementById("edit-anchor-voice").value,
           accent_color: document.getElementById("edit-anchor-color").value,
           tts_rate: document.getElementById("edit-anchor-rate").value,
           tts_pitch: document.getElementById("edit-anchor-pitch").value,
           greeting_tamil: document.getElementById("edit-anchor-greeting").value,
           portrait_url: document.getElementById("edit-anchor-url").value,
+          video_preview_url: document.getElementById("edit-anchor-video-url").value,
           portrait_prompt: document.getElementById("edit-anchor-prompt").value,
         }),
       });
@@ -488,20 +525,27 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.getElementById("btn-git-pull").addEventListener("click", async () => {
+  async function triggerGitPullFromUI() {
     const outEl = document.getElementById("git-pull-output");
-    outEl.classList.remove("hidden");
-    outEl.textContent = "Pulling latest code from GitHub...";
+    if (outEl) {
+      outEl.classList.remove("hidden");
+      outEl.textContent = "Pulling latest code from GitHub...";
+    }
+    showToast("Pulling latest code from GitHub & restarting GCP VM...");
     try {
       const res = await api("/api/system/git-pull", { method: "POST", body: JSON.stringify({ restart: true }) });
-      outEl.textContent = res.output || "Done.";
-      showToast(res.restarted ? "Updated from GitHub! Restarting dashboard..." : "Updated from GitHub!");
-      setTimeout(loadOverview, 3500);
+      if (outEl) outEl.textContent = res.output || "Done.";
+      showToast(res.restarted ? "Updated from GitHub! Reloading dashboard..." : "Updated from GitHub!");
+      setTimeout(() => window.location.reload(), 4000);
     } catch (err) {
-      outEl.textContent = err.message;
+      if (outEl) outEl.textContent = err.message;
       showToast(`Git pull failed: ${err.message}`, false);
     }
-  });
+  }
+
+  document.getElementById("btn-git-pull").addEventListener("click", triggerGitPullFromUI);
+  const hdrPull = document.getElementById("btn-hdr-git-pull");
+  if (hdrPull) hdrPull.addEventListener("click", triggerGitPullFromUI);
 
   loadOverview();
 });

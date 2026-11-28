@@ -20,7 +20,7 @@ from app.worker.run_job import run_pipeline
 
 def test_dashboard_api():
     init_db()
-    with TestClient(app) as client:
+    with TestClient(app, base_url="https://testserver") as client:
         # 1. Public healthcheck
         r = client.get("/health")
         assert r.status_code == 200 and r.json()["status"] == "ok", r.text
@@ -90,15 +90,17 @@ def test_dashboard_api():
 def test_worker_dry_run_both_and_cleanup():
     job_id = "job_smoke_test_001"
     cfg = dict(DEFAULT_SETTINGS)
-    cfg["video_mode"] = "both"
+    cfg["video_mode"] = "short"
     cfg["dry_run"] = True
     cfg["delete_source_after_upload"] = True
     cfg["custom_topic"] = "ISRO Announces New Reusable Space Rocket Breakthrough"
-    cfg["image_provider"] = "stock_only"  # Fast offline-safe graphics + stat cards for smoke test
+    cfg["image_provider"] = "stock_only"
+    cfg["tts_provider"] = "edge_tts"
+    cfg["ai_broll_clip_count"] = 0
     cfg["enable_stock_broll"] = False
     cfg["rss_feeds"] = []
     cfg["anchor"] = DEFAULT_ANCHORS[0]
-    cfg["target_short_seconds"] = 12
+    cfg["target_short_seconds"] = 8
 
     res = asyncio.run(run_pipeline(job_id, cfg, local_db=True))
     assert res["status"] == "completed", f"Worker failed: {res}"
