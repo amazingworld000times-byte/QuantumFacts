@@ -1,0 +1,7 @@
+# Optional Caddy reverse proxy for automatic free Let's Encrypt HTTPS on your GCP VM
+# Install Caddy: sudo apt install -y caddy
+# Copy to /etc/caddy/Caddyfile, replace studio.yourdomain.com, then: sudo systemctl reload caddy
+
+studio.yourdomain.com {
+    reverse_proxy 127.0.0.1:8000
+}

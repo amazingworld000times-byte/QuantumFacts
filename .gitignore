@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Local runtime data & secrets (NEVER commit!)
+.env
+data/
+tmp_jobs/
+*.db
+*.sqlite3
+client_secrets.json
+youtube_token.json
+
+# Generated media (deleted automatically after upload, ignored as safety net)
+*.mp4
+*.mp3
+*.wav
+*.mkv
+*.srt
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

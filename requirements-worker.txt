@@ -1,0 +1,12 @@
+# Full media & free AI pipeline dependencies (runs on GitHub Actions 16 GB RAM runner or locally)
+httpx==0.28.1
+python-dotenv==1.0.1
+feedparser==6.0.11
+beautifulsoup4==4.12.3
+edge-tts>=7.2.7
+Pillow==11.1.0
+gradio-client==1.6.0
+google-auth==2.37.0
+google-auth-oauthlib==1.2.1
+google-api-python-client==2.159.0
+google-cloud-texttospeech==2.24.0
