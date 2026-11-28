@@ -200,8 +200,8 @@ function renderSettingsForms() {
   document.getElementById("set-gh-workflow").value = s.github_workflow_file || "render_and_upload.yml";
 
   document.getElementById("set-llm-primary").value = s.llm_primary || "gemini";
-  document.getElementById("set-gemini-model").value = s.gemini_model || "gemini-2.5-flash";
-  document.getElementById("set-groq-model").value = s.groq_model || "llama-3.3-70b-versatile";
+  document.getElementById("set-gemini-model").value = s.gemini_model || "gemini-flash-latest";
+  document.getElementById("set-groq-model").value = s.groq_model || "openai/gpt-oss-120b";
   document.getElementById("set-tts-provider").value = s.tts_provider || "edge_tts";
   document.getElementById("set-image-provider").value = s.image_provider || "cloudflare_flux";
   document.getElementById("set-enable-stock").checked = !!s.enable_stock_broll;

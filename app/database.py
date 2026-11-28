@@ -50,8 +50,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 
     # Free AI Providers (All Zero-Cost Defaults)
     "llm_primary": "gemini",            # gemini | groq
-    "gemini_model": "gemini-2.5-flash",
-    "groq_model": "llama-3.3-70b-versatile",
+    "gemini_model": "gemini-flash-latest",
+    "groq_model": "openai/gpt-oss-120b",
     "tts_provider": "edge_tts",         # edge_tts | google_cloud_tts
     "image_provider": "cloudflare_flux", # cloudflare_flux | pollinations | stock_only
     "hf_talking_head_space": "TMElyralab/MuseTalk",

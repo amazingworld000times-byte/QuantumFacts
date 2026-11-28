@@ -25,7 +25,7 @@ async def generate_image_cloudflare_flux(prompt: str, out_path: Path) -> Path:
 
     url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/black-forest-labs/flux-1-schnell"
     headers = {"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"}
-    payload = {"prompt": prompt, "num_steps": 4}
+    payload = {"prompt": prompt}
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(url, headers=headers, json=payload)

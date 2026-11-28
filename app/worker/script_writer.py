@@ -243,8 +243,8 @@ def _fallback_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, 
 async def generate_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
     prompt = _build_storyboard_prompt(story, config)
     primary = config.get("llm_primary", "gemini")
-    gemini_model = config.get("gemini_model", "gemini-2.5-flash")
-    groq_model = config.get("groq_model", "llama-3.3-70b-versatile")
+    gemini_model = config.get("gemini_model", "gemini-flash-latest")
+    groq_model = config.get("groq_model", "openai/gpt-oss-120b")
 
     providers = (
         [("gemini", lambda: _call_gemini(prompt, gemini_model)), ("groq", lambda: _call_groq(prompt, groq_model))]

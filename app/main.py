@@ -63,6 +63,22 @@ if env.PUBLIC_BASE_URL.startswith("http://localhost") or env.PUBLIC_BASE_URL.sta
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    # Auto-seed YouTube OAuth token into SQLite if provided in .env (zero extra OAuth needed on VM)
+    env_yt_token = os.getenv("YOUTUBE_TOKEN_JSON", "").strip()
+    if env_yt_token and not get_youtube_auth():
+        try:
+            from app.worker.youtube_uploader import load_youtube_credentials
+
+            creds = load_youtube_credentials(env_yt_token)
+            yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
+            ch_resp = yt.channels().list(part="snippet", mine=True).execute()
+            items = ch_resp.get("items", [])
+            ch_id = items[0]["id"] if items else ""
+            ch_title = items[0]["snippet"]["title"] if items else "Connected Channel"
+            save_youtube_auth(ch_id, ch_title, creds.to_json())
+            logger.info("Imported YouTube channel from env: %s (%s)", ch_title, ch_id)
+        except Exception as exc:
+            logger.warning("Could not import YOUTUBE_TOKEN_JSON from env: %s", exc)
     if not scheduler.running:
         scheduler.start()
     sync_scheduler_from_settings()
