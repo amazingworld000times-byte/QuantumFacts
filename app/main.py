@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -94,6 +95,18 @@ app.mount("/static", StaticFiles(directory=str(BASE_DIR / "app" / "static")), na
 templates = Jinja2Templates(directory=str(BASE_DIR / "app" / "templates"))
 
 
+def _compute_asset_version() -> str:
+    h = hashlib.sha1()
+    for rel in ("app/static/app.js", "app/static/style.css"):
+        p = BASE_DIR / rel
+        if p.exists():
+            h.update(p.read_bytes())
+    return h.hexdigest()[:10]
+
+
+ASSET_VERSION = _compute_asset_version()
+
+
 def _disk_stats() -> dict[str, Any]:
     usage = shutil.disk_usage(str(BASE_DIR))
     return {
@@ -130,14 +143,16 @@ async def health():
 async def login_page(request: Request):
     if get_current_user(request):
         return RedirectResponse(url="/", status_code=302)
-    return templates.TemplateResponse(request, "login.html", {"error": ""})
+    resp = templates.TemplateResponse(request, "login.html", {"error": "", "asset_version": ASSET_VERSION})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/login")
 async def login_submit(request: Request, username: str = Form(...), password: str = Form(...)):
     if not verify_admin_credentials(username, password):
         return templates.TemplateResponse(
-            request, "login.html", {"error": "Invalid username or password."}, status_code=401
+            request, "login.html", {"error": "Invalid username or password.", "asset_version": ASSET_VERSION}, status_code=401
         )
     resp = RedirectResponse(url="/", status_code=302)
     resp.set_cookie(
@@ -163,15 +178,18 @@ async def dashboard_page(request: Request):
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/login", status_code=302)
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request,
         "dashboard.html",
         {
             "username": user,
             "public_base_url": env.PUBLIC_BASE_URL,
             "schedule_presets": SCHEDULE_PRESETS,
+            "asset_version": ASSET_VERSION,
         },
     )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 # ---------------------------------------------------------------------------

@@ -1,7 +1,26 @@
-let STATE = { settings: {}, anchors: [], jobs: [], youtube: {}, git: {}, env_keys: {} };
+let STATE = { settings: {}, anchors: [], jobs: [], youtube: {}, git: {}, env_keys: {}, scheduler: {}, disk: {} };
+
+const byId = (id) => document.getElementById(id);
+const on = (id, ev, fn) => {
+  const el = byId(id);
+  if (el) el.addEventListener(ev, fn);
+};
+const setVal = (id, val) => {
+  const el = byId(id);
+  if (el) el.value = val;
+};
+const setText = (id, txt) => {
+  const el = byId(id);
+  if (el) el.textContent = txt;
+};
+const setChecked = (id, flag) => {
+  const el = byId(id);
+  if (el) el.checked = !!flag;
+};
 
 function showToast(msg, ok = true) {
-  const el = document.getElementById("toast");
+  const el = byId("toast");
+  if (!el) return;
   el.textContent = msg;
   el.className = `fixed bottom-5 right-5 z-50 max-w-md rounded-xl px-4 py-3 text-sm font-medium shadow-2xl ${
     ok ? "bg-emerald-600 text-white" : "bg-red-600 text-white"
@@ -13,6 +32,7 @@ function showToast(msg, ok = true) {
 
 async function api(url, opts = {}) {
   const res = await fetch(url, {
+    cache: "no-store",
     headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
     ...opts,
   });
@@ -44,33 +64,41 @@ function statusBadge(status) {
 }
 
 function renderOverview() {
-  const { settings, anchors, jobs, scheduler, disk, git, youtube, env_keys } = STATE;
+  const { settings = {}, anchors = [], jobs = [], scheduler = {}, disk = {}, git = {}, youtube = {}, env_keys = {} } = STATE;
   const activeVoice = anchors.find((a) => a.id === settings.selected_anchor_id) || anchors[0];
 
-  document.getElementById("stat-scheduler").innerHTML = scheduler.enabled
-    ? `<span class="text-emerald-400">Active</span> <span class="text-xs font-mono text-slate-400">(${escapeHtml(scheduler.cron)})</span>`
-    : `<span class="text-amber-400">Paused</span>`;
-  document.getElementById("stat-next-run").textContent = scheduler.next_run
-    ? `Next run: ${new Date(scheduler.next_run).toLocaleString()}`
-    : "Enable auto-schedule in Tab 3";
+  const schedEl = byId("stat-scheduler");
+  if (schedEl) {
+    schedEl.innerHTML = scheduler.enabled
+      ? `<span class="text-emerald-400">Active</span> <span class="text-xs font-mono text-slate-400">(${escapeHtml(scheduler.cron)})</span>`
+      : `<span class="text-amber-400">Paused</span>`;
+  }
+  setText(
+    "stat-next-run",
+    scheduler.next_run ? `Next run: ${new Date(scheduler.next_run).toLocaleString()}` : "Enable auto-schedule in Tab 3"
+  );
 
-  document.getElementById("stat-anchor").textContent = activeVoice ? activeVoice.name : "—";
+  setText("stat-anchor", activeVoice ? activeVoice.name : "—");
   const cmLabel = settings.content_mode === "world_amazing_comic" ? "World Comic" : "POV Life & Finance";
-  document.getElementById("stat-mode").textContent = `${cmLabel} • ${settings.video_mode} • Zero Anchor Photo`;
+  setText("stat-mode", `${cmLabel} • ${settings.video_mode || "both"} • Zero Anchor Photo`);
 
-  document.getElementById("stat-youtube").innerHTML = youtube.connected
-    ? `<span class="text-emerald-400">${escapeHtml(youtube.channel_title)}</span>`
-    : `<span class="text-amber-400">Not Connected</span>`;
-  document.getElementById("stat-privacy").textContent = `Privacy: ${settings.youtube_privacy} • AI tag: ${settings.contains_synthetic_media ? "ON" : "OFF"}`;
+  const ytEl = byId("stat-youtube");
+  if (ytEl) {
+    ytEl.innerHTML = youtube.connected
+      ? `<span class="text-emerald-400">${escapeHtml(youtube.channel_title)}</span>`
+      : `<span class="text-amber-400">Not Connected</span>`;
+  }
+  setText("stat-privacy", `Privacy: ${settings.youtube_privacy || "private"} • AI tag: ${settings.contains_synthetic_media ? "ON" : "OFF"}`);
+  setText("stat-disk", `${disk.free_gb ?? "—"} GB free / ${disk.total_gb ?? "—"} GB (${disk.used_percent ?? 0}% used)`);
 
-  document.getElementById("stat-disk").textContent = `${disk.free_gb} GB free / ${disk.total_gb} GB (${disk.used_percent}% used)`;
+  setText(
+    "hdr-git-badge",
+    git.is_git_repo
+      ? `${git.branch}@${git.commit}${git.behind_count > 0 ? ` (${git.behind_count} behind)` : " (up-to-date)"}`
+      : "git: local"
+  );
 
-  const gitBadge = document.getElementById("hdr-git-badge");
-  gitBadge.textContent = git.is_git_repo
-    ? `${git.branch}@${git.commit}${git.behind_count > 0 ? ` (${git.behind_count} behind)` : " (up-to-date)"}`
-    : "git: local";
-
-  const hdrPullBtn = document.getElementById("btn-hdr-git-pull");
+  const hdrPullBtn = byId("btn-hdr-git-pull");
   if (hdrPullBtn) {
     if (git.behind_count > 0) {
       hdrPullBtn.textContent = `⬇️ Update Available (${git.behind_count})`;
@@ -82,89 +110,111 @@ function renderOverview() {
   }
 
   // Quick-run dropdowns
-  document.getElementById("run-content-mode").value = settings.content_mode || "pov_life_finance";
-  document.getElementById("run-video-mode").value = settings.video_mode || "both";
-  document.getElementById("run-backend").value = settings.execution_backend || "github_actions";
-  const anchorSelect = document.getElementById("run-anchor-id");
-  anchorSelect.innerHTML = anchors
-    .map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === settings.selected_anchor_id ? "selected" : ""}>${escapeHtml(a.name)}</option>`)
-    .join("");
-
-  // Jobs table
-  const tbody = document.getElementById("jobs-tbody");
-  if (!jobs.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">No jobs yet. Click "Generate 2D Comic Video" above to test!</td></tr>`;
-  } else {
-    tbody.innerHTML = jobs
-      .map((j) => {
-        const links = [];
-        if (j.youtube_long_url) links.push(`<a href="${escapeHtml(j.youtube_long_url)}" target="_blank" class="text-purple-400 hover:underline font-medium">Long 16:9</a>`);
-        if (j.youtube_short_url) links.push(`<a href="${escapeHtml(j.youtube_short_url)}" target="_blank" class="text-pink-400 hover:underline font-medium">Short 9:16</a>`);
-        if (j.github_run_url) {
-          if (j.dry_run && j.status === "completed") {
-            links.push(`<a href="${escapeHtml(j.github_run_url)}#artifacts" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 font-semibold">📥 Preview Video (GitHub)</a>`);
-          } else {
-            links.push(`<a href="${escapeHtml(j.github_run_url)}" target="_blank" class="text-sky-400 hover:underline">GH Run</a>`);
-          }
-        }
-        const cleanupBadge = j.source_deleted
-          ? `<span class="text-xs text-emerald-400">Deleted (${j.freed_mb} MB)</span>`
-          : `<span class="text-xs text-slate-500">—</span>`;
-        return `
-          <tr class="hover:bg-slate-800/30">
-            <td class="py-3 pr-3">
-              <div class="font-mono text-xs text-slate-200">${escapeHtml(j.id)}</div>
-              <div class="text-xs text-slate-500">${new Date(j.created_at).toLocaleString()}</div>
-            </td>
-            <td class="py-3 pr-3">${statusBadge(j.status)} ${j.dry_run ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 ml-1">DRY</span>' : ""}</td>
-            <td class="py-3 pr-3 text-xs">
-              <div class="text-slate-200 font-medium">${escapeHtml(j.video_mode)} (${escapeHtml(j.backend)})</div>
-              <div class="text-slate-400">${escapeHtml(j.anchor_id)}</div>
-            </td>
-            <td class="py-3 pr-3 max-w-xs truncate text-xs text-slate-300" title="${escapeHtml(j.story_title || j.custom_topic)}">${escapeHtml(j.story_title || j.custom_topic || "Auto-discovering...")}</td>
-            <td class="py-3 pr-3 text-xs space-x-2">${links.join(" ") || '<span class="text-slate-500">—</span>'}</td>
-            <td class="py-3 pr-3">${cleanupBadge}</td>
-            <td class="py-3"><button onclick="viewJobLogs('${escapeHtml(j.id)}')" class="text-xs px-2.5 py-1 rounded-lg border border-slate-700 hover:bg-slate-800">View</button></td>
-          </tr>`;
-      })
+  setVal("run-content-mode", settings.content_mode || "pov_life_finance");
+  setVal("run-video-mode", settings.video_mode || "both");
+  setVal("run-backend", settings.execution_backend || "github_actions");
+  const anchorSelect = byId("run-anchor-id");
+  if (anchorSelect) {
+    anchorSelect.innerHTML = anchors
+      .map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === settings.selected_anchor_id ? "selected" : ""}>${escapeHtml(a.name)}</option>`)
       .join("");
   }
 
+  // Jobs table
+  const tbody = byId("jobs-tbody");
+  if (tbody) {
+    if (!jobs.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">No jobs yet. Click "Generate 2D Comic Video" above to test!</td></tr>`;
+    } else {
+      tbody.innerHTML = jobs
+        .map((j) => {
+          const links = [];
+          if (j.youtube_long_url) links.push(`<a href="${escapeHtml(j.youtube_long_url)}" target="_blank" class="text-purple-400 hover:underline font-medium">Long 16:9</a>`);
+          if (j.youtube_short_url) links.push(`<a href="${escapeHtml(j.youtube_short_url)}" target="_blank" class="text-pink-400 hover:underline font-medium">Short 9:16</a>`);
+          if (j.github_run_url) {
+            if (j.dry_run && j.status === "completed") {
+              links.push(`<a href="${escapeHtml(j.github_run_url)}#artifacts" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 font-semibold">📥 Preview Video (GitHub)</a>`);
+            } else {
+              links.push(`<a href="${escapeHtml(j.github_run_url)}" target="_blank" class="text-sky-400 hover:underline">GH Run</a>`);
+            }
+          }
+          const cleanupBadge = j.source_deleted
+            ? `<span class="text-xs text-emerald-400">Deleted (${j.freed_mb} MB)</span>`
+            : `<span class="text-xs text-slate-500">—</span>`;
+          return `
+            <tr class="hover:bg-slate-800/30">
+              <td class="py-3 pr-3">
+                <div class="font-mono text-xs text-slate-200">${escapeHtml(j.id)}</div>
+                <div class="text-xs text-slate-500">${new Date(j.created_at).toLocaleString()}</div>
+              </td>
+              <td class="py-3 pr-3">${statusBadge(j.status)} ${j.dry_run ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 ml-1">DRY</span>' : ""}</td>
+              <td class="py-3 pr-3 text-xs">
+                <div class="text-slate-200 font-medium">${escapeHtml(j.video_mode)} (${escapeHtml(j.backend)})</div>
+                <div class="text-slate-400">${escapeHtml(j.anchor_id)}</div>
+              </td>
+              <td class="py-3 pr-3 max-w-xs truncate text-xs text-slate-300" title="${escapeHtml(j.story_title || j.custom_topic)}">${escapeHtml(j.story_title || j.custom_topic || "Auto-discovering...")}</td>
+              <td class="py-3 pr-3 text-xs space-x-2">${links.join(" ") || '<span class="text-slate-500">—</span>'}</td>
+              <td class="py-3 pr-3">${cleanupBadge}</td>
+              <td class="py-3"><button onclick="viewJobLogs('${escapeHtml(j.id)}')" class="text-xs px-2.5 py-1 rounded-lg border border-slate-700 hover:bg-slate-800">View</button></td>
+            </tr>`;
+        })
+        .join("");
+    }
+  }
+
   // Env keys badges
-  const envWrap = document.getElementById("env-keys-badges");
-  envWrap.innerHTML = Object.entries(env_keys || {})
-    .map(([k, ok]) => `<span class="text-xs px-2.5 py-1 rounded-full ${ok ? "badge-ok" : "badge-warn"}">${ok ? "✓" : "○"} ${escapeHtml(k)}</span>`)
-    .join("");
+  const envWrap = byId("env-keys-badges");
+  if (envWrap) {
+    envWrap.innerHTML = Object.entries(env_keys || {})
+      .map(([k, ok]) => `<span class="text-xs px-2.5 py-1 rounded-full ${ok ? "badge-ok" : "badge-warn"}">${ok ? "✓" : "○"} ${escapeHtml(k)}</span>`)
+      .join("");
+  }
 }
 
 let ACTIVE_AUDIO = null;
 let ACTIVE_BTN = null;
 function playVoiceSample(url, btnEl) {
+  const sameBtn = ACTIVE_BTN === btnEl && ACTIVE_AUDIO && !ACTIVE_AUDIO.paused;
   if (ACTIVE_AUDIO) {
     ACTIVE_AUDIO.pause();
     ACTIVE_AUDIO = null;
     if (ACTIVE_BTN) ACTIVE_BTN.textContent = "🔊 Play Tamil Voice Sample";
+    ACTIVE_BTN = null;
   }
+  if (sameBtn) return;
+
   const audio = new Audio(url);
   ACTIVE_AUDIO = audio;
   ACTIVE_BTN = btnEl;
-  btnEl.textContent = "🔊 Playing Deep Bass Sample...";
+  btnEl.textContent = "⏹️ Playing Deep Bass Sample (Click to Stop)";
   audio.onended = () => {
     btnEl.textContent = "🔊 Play Tamil Voice Sample";
     ACTIVE_AUDIO = null;
+    ACTIVE_BTN = null;
   };
   audio.onerror = () => {
     btnEl.textContent = "🔊 Play Tamil Voice Sample";
+    ACTIVE_AUDIO = null;
+    ACTIVE_BTN = null;
     showToast("Voice sample unavailable.", false);
   };
   audio.play().catch(() => {
     btnEl.textContent = "🔊 Play Tamil Voice Sample";
+    ACTIVE_AUDIO = null;
+    ACTIVE_BTN = null;
   });
 }
 
 function renderVoiceModels() {
-  const { anchors, settings } = STATE;
-  const grid = document.getElementById("anchors-grid");
+  const { anchors = [], settings = {} } = STATE;
+  const grid = byId("anchors-grid");
+  if (!grid) return;
+
+  if (!anchors.length) {
+    grid.innerHTML = `<div class="col-span-full text-center py-8 text-slate-400 text-sm">No voice models found. Click "+ Add Custom Voice Model" above.</div>`;
+    return;
+  }
+
   grid.innerHTML = anchors
     .map((a) => {
       const selected = a.id === settings.selected_anchor_id;
@@ -214,62 +264,69 @@ function renderVoiceModels() {
 }
 
 function renderSettingsForms() {
-  const s = STATE.settings;
-  document.getElementById("set-scheduler-enabled").checked = !!s.scheduler_enabled;
-  document.getElementById("set-schedule-preset").value = s.schedule_preset || "every_2_days";
-  document.getElementById("set-schedule-cron").value = s.schedule_cron || "0 18 */2 * *";
-  document.getElementById("set-schedule-tz").value = s.schedule_timezone || "Asia/Kolkata";
-  document.getElementById("set-video-mode").value = s.video_mode || "both";
-  document.getElementById("set-content-mode").value = s.content_mode || "pov_life_finance";
-  document.getElementById("set-caption-style").value = s.caption_style || "tanglish_karaoke";
-  document.getElementById("set-voice-modulation").value = s.voice_modulation_style || "pov_deep_storyteller";
-  document.getElementById("set-execution-backend").value = s.execution_backend || "github_actions";
-  document.getElementById("set-language").value = s.language || "ta";
+  const s = STATE.settings || {};
+  setChecked("set-scheduler-enabled", s.scheduler_enabled);
+  setVal("set-schedule-preset", s.schedule_preset || "every_2_days");
+  setVal("set-schedule-cron", s.schedule_cron || "0 18 */2 * *");
+  setVal("set-schedule-tz", s.schedule_timezone || "Asia/Kolkata");
+  setVal("set-video-mode", s.video_mode || "both");
+  setVal("set-content-mode", s.content_mode || "pov_life_finance");
+  setVal("set-caption-style", s.caption_style || "tanglish_karaoke");
+  setVal("set-voice-modulation", s.voice_modulation_style || "pov_deep_storyteller");
+  setVal("set-execution-backend", s.execution_backend || "github_actions");
+  setVal("set-language", s.language || "ta");
 
-  document.getElementById("set-long-min").value = s.target_long_minutes || 10;
-  document.getElementById("lbl-long-min").textContent = s.target_long_minutes || 10;
-  document.getElementById("set-broll-count").value = s.ai_broll_clip_count ?? 2;
-  document.getElementById("lbl-broll-count").textContent = s.ai_broll_clip_count ?? 2;
+  setVal("set-long-min", s.target_long_minutes || 10);
+  setText("lbl-long-min", s.target_long_minutes || 10);
+  setVal("set-broll-count", s.ai_broll_clip_count ?? 2);
+  setText("lbl-broll-count", s.ai_broll_clip_count ?? 2);
 
-  document.getElementById("set-topic-niche").value = s.topic_niche || "";
-  document.getElementById("set-blocked-keywords").value = s.blocked_keywords || "";
+  setVal("set-topic-niche", s.topic_niche || "");
+  setVal("set-blocked-keywords", s.blocked_keywords || "");
 
   renderRssList(s.rss_feeds || []);
 
   // YouTube tab
-  const yt = STATE.youtube;
-  document.getElementById("yt-status-detail").textContent = yt.connected
-    ? `Connected to "${yt.channel_title}" (${yt.channel_id}) — last updated ${new Date(yt.updated_at).toLocaleString()}`
-    : "Not connected yet. Configure YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in .env, then click Connect YouTube OAuth.";
-  document.getElementById("set-yt-privacy").value = s.youtube_privacy || "private";
-  document.getElementById("set-yt-category").value = s.youtube_category_id || "27";
-  document.getElementById("set-channel-name").value = s.channel_display_name || "QuantumFacts";
-  document.getElementById("set-synthetic-media").checked = !!s.contains_synthetic_media;
-  document.getElementById("set-delete-after").checked = !!s.delete_source_after_upload;
-  document.getElementById("set-hashtags").value = s.default_hashtags || "";
-  document.getElementById("set-desc-footer").value = s.description_footer || "";
+  const yt = STATE.youtube || {};
+  setText(
+    "yt-status-detail",
+    yt.connected
+      ? `Connected to "${yt.channel_title}" (${yt.channel_id}) — last updated ${new Date(yt.updated_at).toLocaleString()}`
+      : "Not connected yet. Configure YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in .env, then click Connect YouTube OAuth."
+  );
+  setVal("set-yt-privacy", s.youtube_privacy || "private");
+  setVal("set-yt-category", s.youtube_category_id || "27");
+  setVal("set-channel-name", s.channel_display_name || "QuantumFacts");
+  setChecked("set-synthetic-media", s.contains_synthetic_media);
+  setChecked("set-delete-after", s.delete_source_after_upload);
+  setVal("set-hashtags", s.default_hashtags || "");
+  setVal("set-desc-footer", s.description_footer || "");
 
   // Providers & GitHub tab
-  const g = STATE.git;
-  document.getElementById("git-status-summary").textContent = g.is_git_repo
-    ? `Branch: ${g.branch} | Commit: ${g.commit} — ${g.commit_message} | Remote updates behind: ${g.behind_count}`
-    : g.commit_message;
-  document.getElementById("set-gh-owner").value = s.github_owner || "";
-  document.getElementById("set-gh-repo").value = s.github_repo || "";
-  document.getElementById("set-gh-branch").value = s.github_branch || "main";
-  document.getElementById("set-gh-workflow").value = s.github_workflow_file || "render_and_upload.yml";
+  const g = STATE.git || {};
+  setText(
+    "git-status-summary",
+    g.is_git_repo
+      ? `Branch: ${g.branch} | Commit: ${g.commit} — ${g.commit_message} | Remote updates behind: ${g.behind_count}`
+      : g.commit_message || "git status unavailable"
+  );
+  setVal("set-gh-owner", s.github_owner || "");
+  setVal("set-gh-repo", s.github_repo || "");
+  setVal("set-gh-branch", s.github_branch || "main");
+  setVal("set-gh-workflow", s.github_workflow_file || "render_and_upload.yml");
 
-  document.getElementById("set-llm-primary").value = s.llm_primary || "gemini";
-  document.getElementById("set-gemini-model").value = s.gemini_model || "gemini-3.1-flash-lite";
-  document.getElementById("set-groq-model").value = s.groq_model || "qwen/qwen3.8-27b";
-  document.getElementById("set-tts-provider").value = s.tts_provider || "gemini_tts";
-  document.getElementById("set-image-provider").value = s.image_provider || "cloudflare_flux_comic";
-  document.getElementById("set-hf-video-space").value = s.hf_video_space || "multimodalart/wan2-1-fast";
-  document.getElementById("set-hf-timeout").value = s.hf_space_timeout_sec || 140;
+  setVal("set-llm-primary", s.llm_primary || "gemini");
+  setVal("set-gemini-model", s.gemini_model || "gemini-3.1-flash-lite");
+  setVal("set-groq-model", s.groq_model || "qwen/qwen3.8-27b");
+  setVal("set-tts-provider", s.tts_provider || "gemini_tts");
+  setVal("set-image-provider", s.image_provider || "cloudflare_flux_comic");
+  setVal("set-hf-video-space", s.hf_video_space || "multimodalart/wan2-1-fast");
+  setVal("set-hf-timeout", s.hf_space_timeout_sec || 140);
 }
 
 function renderRssList(feeds) {
-  const wrap = document.getElementById("rss-list");
+  const wrap = byId("rss-list");
+  if (!wrap) return;
   wrap.innerHTML = feeds
     .map(
       (f) => `
@@ -298,9 +355,9 @@ async function loadOverview() {
     const data = await api("/api/overview");
     if (!data) return;
     STATE = data;
-    renderOverview();
-    renderVoiceModels();
-    renderSettingsForms();
+    try { renderOverview(); } catch (e) { console.error("renderOverview error:", e); }
+    try { renderVoiceModels(); } catch (e) { console.error("renderVoiceModels error:", e); }
+    try { renderSettingsForms(); } catch (e) { console.error("renderSettingsForms error:", e); }
   } catch (err) {
     showToast(`Failed to load dashboard: ${err.message}`, false);
   }
@@ -317,20 +374,21 @@ async function selectAnchor(id) {
 }
 
 function openAnchorEditor(id = "") {
-  const editor = document.getElementById("anchor-editor");
-  const existing = STATE.anchors.find((a) => a.id === id);
-  document.getElementById("anchor-editor-title").textContent = existing ? `Customize Voice: ${existing.name}` : "Add New Deep Bass Voice Model";
-  document.getElementById("edit-anchor-id").value = existing ? existing.id : "";
-  document.getElementById("edit-anchor-name").value = existing ? existing.name : "";
-  document.getElementById("edit-anchor-gender").value = existing ? (existing.gender || "male") : "male";
-  document.getElementById("edit-anchor-tagline").value = existing ? existing.tagline : "";
-  document.getElementById("edit-anchor-gemini-voice").value = existing ? (existing.gemini_voice || "Charon") : "Charon";
-  document.getElementById("edit-anchor-voice").value = existing ? existing.tts_voice : "ta-IN-ValluvarNeural";
-  document.getElementById("edit-anchor-bass").value = existing ? Number(existing.bass_boost_db ?? 7) : 7;
-  document.getElementById("edit-anchor-style").value = existing ? (existing.voice_style || "") : "Deep bass resonant South Indian male Tamil storyteller";
-  document.getElementById("edit-anchor-color").value = existing ? existing.accent_color : "#f5d033";
-  document.getElementById("edit-anchor-rate").value = existing ? existing.tts_rate : "+6%";
-  document.getElementById("edit-anchor-pitch").value = existing ? existing.tts_pitch : "-8Hz";
+  const editor = byId("anchor-editor");
+  if (!editor) return;
+  const existing = (STATE.anchors || []).find((a) => a.id === id);
+  setText("anchor-editor-title", existing ? `Customize Voice: ${existing.name}` : "Add New Deep Bass Voice Model");
+  setVal("edit-anchor-id", existing ? existing.id : "");
+  setVal("edit-anchor-name", existing ? existing.name : "");
+  setVal("edit-anchor-gender", existing ? (existing.gender || "male") : "male");
+  setVal("edit-anchor-tagline", existing ? existing.tagline : "");
+  setVal("edit-anchor-gemini-voice", existing ? (existing.gemini_voice || "Charon") : "Charon");
+  setVal("edit-anchor-voice", existing ? existing.tts_voice : "ta-IN-ValluvarNeural");
+  setVal("edit-anchor-bass", existing ? Number(existing.bass_boost_db ?? 7) : 7);
+  setVal("edit-anchor-style", existing ? (existing.voice_style || "") : "Deep bass resonant South Indian male Tamil storyteller");
+  setVal("edit-anchor-color", existing ? existing.accent_color : "#f5d033");
+  setVal("edit-anchor-rate", existing ? existing.tts_rate : "+6%");
+  setVal("edit-anchor-pitch", existing ? existing.tts_pitch : "-8Hz");
   editor.classList.remove("hidden");
   editor.scrollIntoView({ behavior: "smooth" });
 }
@@ -350,10 +408,9 @@ async function viewJobLogs(jobId) {
   try {
     const data = await api(`/api/jobs/${encodeURIComponent(jobId)}`);
     const j = data.job;
-    document.getElementById("logs-modal-title").textContent = `${j.id} — ${j.status}`;
-    document.getElementById("logs-modal-body").textContent =
-      (j.error_message ? `ERROR: ${j.error_message}\n\n` : "") + (j.logs || "No logs reported yet.");
-    document.getElementById("logs-modal").classList.remove("hidden");
+    setText("logs-modal-title", `${j.id} — ${j.status}`);
+    setText("logs-modal-body", (j.error_message ? `ERROR: ${j.error_message}\n\n` : "") + (j.logs || "No logs reported yet."));
+    byId("logs-modal")?.classList.remove("hidden");
   } catch (err) {
     showToast(err.message, false);
   }
@@ -366,38 +423,36 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (window.location.hash) {
     const t = window.location.hash.replace("#", "");
-    if (document.getElementById(`tab-${t}`)) switchTab(t);
+    if (byId(`tab-${t}`)) switchTab(t);
   }
 
   ["set-long-min:lbl-long-min", "set-broll-count:lbl-broll-count"].forEach((pair) => {
     const [inp, lbl] = pair.split(":");
-    document.getElementById(inp).addEventListener("input", (e) => {
-      document.getElementById(lbl).textContent = e.target.value;
-    });
+    on(inp, "input", (e) => setText(lbl, e.target.value));
   });
 
-  document.getElementById("btn-refresh-overview").addEventListener("click", loadOverview);
-  document.getElementById("btn-close-logs").addEventListener("click", () => document.getElementById("logs-modal").classList.add("hidden"));
-  document.getElementById("btn-new-anchor").addEventListener("click", () => openAnchorEditor(""));
-  document.getElementById("btn-cancel-anchor").addEventListener("click", () => document.getElementById("anchor-editor").classList.add("hidden"));
+  on("btn-refresh-overview", "click", loadOverview);
+  on("btn-close-logs", "click", () => byId("logs-modal")?.classList.add("hidden"));
+  on("btn-new-anchor", "click", () => openAnchorEditor(""));
+  on("btn-cancel-anchor", "click", () => byId("anchor-editor")?.classList.add("hidden"));
 
-  document.getElementById("btn-add-rss").addEventListener("click", () => {
+  on("btn-add-rss", "click", () => {
     const feeds = collectRssFeeds();
     feeds.push({ enabled: true, name: "", url: "" });
     renderRssList(feeds);
   });
 
-  document.getElementById("btn-trigger-run").addEventListener("click", async () => {
+  on("btn-trigger-run", "click", async () => {
     try {
       const res = await api("/api/jobs/trigger", {
         method: "POST",
         body: JSON.stringify({
-          content_mode: document.getElementById("run-content-mode").value,
-          video_mode: document.getElementById("run-video-mode").value,
-          anchor_id: document.getElementById("run-anchor-id").value,
-          backend: document.getElementById("run-backend").value,
-          custom_topic: document.getElementById("run-custom-topic").value.trim(),
-          dry_run: document.getElementById("run-dry-run").checked,
+          content_mode: byId("run-content-mode")?.value || "pov_life_finance",
+          video_mode: byId("run-video-mode")?.value || "both",
+          anchor_id: byId("run-anchor-id")?.value || "arjun_deep_bass",
+          backend: byId("run-backend")?.value || "github_actions",
+          custom_topic: (byId("run-custom-topic")?.value || "").trim(),
+          dry_run: !!byId("run-dry-run")?.checked,
         }),
       });
       showToast(`Job ${res.job.id} launched (${res.job.status})!`);
@@ -407,25 +462,25 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.getElementById("btn-save-anchor").addEventListener("click", async () => {
+  on("btn-save-anchor", "click", async () => {
     try {
       await api("/api/anchors", {
         method: "POST",
         body: JSON.stringify({
-          id: document.getElementById("edit-anchor-id").value,
-          name: document.getElementById("edit-anchor-name").value,
-          gender: document.getElementById("edit-anchor-gender").value,
-          tagline: document.getElementById("edit-anchor-tagline").value,
-          gemini_voice: document.getElementById("edit-anchor-gemini-voice").value,
-          voice_style: document.getElementById("edit-anchor-style").value,
-          tts_voice: document.getElementById("edit-anchor-voice").value,
-          bass_boost_db: Number(document.getElementById("edit-anchor-bass").value || 7),
-          accent_color: document.getElementById("edit-anchor-color").value,
-          tts_rate: document.getElementById("edit-anchor-rate").value,
-          tts_pitch: document.getElementById("edit-anchor-pitch").value,
+          id: byId("edit-anchor-id")?.value || "",
+          name: byId("edit-anchor-name")?.value || "",
+          gender: byId("edit-anchor-gender")?.value || "male",
+          tagline: byId("edit-anchor-tagline")?.value || "",
+          gemini_voice: byId("edit-anchor-gemini-voice")?.value || "Charon",
+          voice_style: byId("edit-anchor-style")?.value || "",
+          tts_voice: byId("edit-anchor-voice")?.value || "ta-IN-ValluvarNeural",
+          bass_boost_db: Number(byId("edit-anchor-bass")?.value || 7),
+          accent_color: byId("edit-anchor-color")?.value || "#f5d033",
+          tts_rate: byId("edit-anchor-rate")?.value || "+6%",
+          tts_pitch: byId("edit-anchor-pitch")?.value || "-8Hz",
         }),
       });
-      document.getElementById("anchor-editor").classList.add("hidden");
+      byId("anchor-editor")?.classList.add("hidden");
       showToast("Voice model saved!");
       await loadOverview();
     } catch (err) {
@@ -433,25 +488,25 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.getElementById("btn-save-schedule").addEventListener("click", async () => {
+  on("btn-save-schedule", "click", async () => {
     try {
       await api("/api/settings", {
         method: "PUT",
         body: JSON.stringify({
-          scheduler_enabled: document.getElementById("set-scheduler-enabled").checked,
-          schedule_preset: document.getElementById("set-schedule-preset").value,
-          schedule_cron: document.getElementById("set-schedule-cron").value.trim(),
-          schedule_timezone: document.getElementById("set-schedule-tz").value.trim(),
-          video_mode: document.getElementById("set-video-mode").value,
-          content_mode: document.getElementById("set-content-mode").value,
-          caption_style: document.getElementById("set-caption-style").value,
-          voice_modulation_style: document.getElementById("set-voice-modulation").value,
-          execution_backend: document.getElementById("set-execution-backend").value,
-          language: document.getElementById("set-language").value,
-          target_long_minutes: Number(document.getElementById("set-long-min").value),
-          ai_broll_clip_count: Number(document.getElementById("set-broll-count").value),
-          topic_niche: document.getElementById("set-topic-niche").value.trim(),
-          blocked_keywords: document.getElementById("set-blocked-keywords").value.trim(),
+          scheduler_enabled: !!byId("set-scheduler-enabled")?.checked,
+          schedule_preset: byId("set-schedule-preset")?.value,
+          schedule_cron: (byId("set-schedule-cron")?.value || "").trim(),
+          schedule_timezone: (byId("set-schedule-tz")?.value || "Asia/Kolkata").trim(),
+          video_mode: byId("set-video-mode")?.value,
+          content_mode: byId("set-content-mode")?.value,
+          caption_style: byId("set-caption-style")?.value,
+          voice_modulation_style: byId("set-voice-modulation")?.value,
+          execution_backend: byId("set-execution-backend")?.value,
+          language: byId("set-language")?.value,
+          target_long_minutes: Number(byId("set-long-min")?.value || 10),
+          ai_broll_clip_count: Number(byId("set-broll-count")?.value || 2),
+          topic_niche: (byId("set-topic-niche")?.value || "").trim(),
+          blocked_keywords: (byId("set-blocked-keywords")?.value || "").trim(),
           rss_feeds: collectRssFeeds(),
         }),
       });
@@ -462,18 +517,18 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.getElementById("btn-save-youtube").addEventListener("click", async () => {
+  on("btn-save-youtube", "click", async () => {
     try {
       await api("/api/settings", {
         method: "PUT",
         body: JSON.stringify({
-          youtube_privacy: document.getElementById("set-yt-privacy").value,
-          youtube_category_id: document.getElementById("set-yt-category").value,
-          channel_display_name: document.getElementById("set-channel-name").value.trim(),
-          contains_synthetic_media: document.getElementById("set-synthetic-media").checked,
-          delete_source_after_upload: document.getElementById("set-delete-after").checked,
-          default_hashtags: document.getElementById("set-hashtags").value.trim(),
-          description_footer: document.getElementById("set-desc-footer").value.trim(),
+          youtube_privacy: byId("set-yt-privacy")?.value,
+          youtube_category_id: byId("set-yt-category")?.value,
+          channel_display_name: (byId("set-channel-name")?.value || "").trim(),
+          contains_synthetic_media: !!byId("set-synthetic-media")?.checked,
+          delete_source_after_upload: !!byId("set-delete-after")?.checked,
+          default_hashtags: (byId("set-hashtags")?.value || "").trim(),
+          description_footer: (byId("set-desc-footer")?.value || "").trim(),
         }),
       });
       showToast("YouTube & cleanup settings saved!");
@@ -483,7 +538,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.getElementById("btn-export-yt-secret").addEventListener("click", async () => {
+  on("btn-export-yt-secret", "click", async () => {
     try {
       const data = await api("/api/youtube/export-secret");
       await navigator.clipboard.writeText(data.value);
@@ -493,22 +548,22 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.getElementById("btn-save-providers").addEventListener("click", async () => {
+  on("btn-save-providers", "click", async () => {
     try {
       await api("/api/settings", {
         method: "PUT",
         body: JSON.stringify({
-          github_owner: document.getElementById("set-gh-owner").value.trim(),
-          github_repo: document.getElementById("set-gh-repo").value.trim(),
-          github_branch: document.getElementById("set-gh-branch").value.trim(),
-          github_workflow_file: document.getElementById("set-gh-workflow").value.trim(),
-          llm_primary: document.getElementById("set-llm-primary").value,
-          gemini_model: document.getElementById("set-gemini-model").value.trim(),
-          groq_model: document.getElementById("set-groq-model").value.trim(),
-          tts_provider: document.getElementById("set-tts-provider").value,
-          image_provider: document.getElementById("set-image-provider").value,
-          hf_video_space: document.getElementById("set-hf-video-space").value.trim(),
-          hf_space_timeout_sec: Number(document.getElementById("set-hf-timeout").value),
+          github_owner: (byId("set-gh-owner")?.value || "").trim(),
+          github_repo: (byId("set-gh-repo")?.value || "").trim(),
+          github_branch: (byId("set-gh-branch")?.value || "main").trim(),
+          github_workflow_file: (byId("set-gh-workflow")?.value || "render_and_upload.yml").trim(),
+          llm_primary: byId("set-llm-primary")?.value,
+          gemini_model: (byId("set-gemini-model")?.value || "").trim(),
+          groq_model: (byId("set-groq-model")?.value || "").trim(),
+          tts_provider: byId("set-tts-provider")?.value,
+          image_provider: byId("set-image-provider")?.value,
+          hf_video_space: (byId("set-hf-video-space")?.value || "").trim(),
+          hf_space_timeout_sec: Number(byId("set-hf-timeout")?.value || 140),
         }),
       });
       showToast("Free AI & GitHub settings saved!");
@@ -518,7 +573,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.getElementById("btn-git-check").addEventListener("click", async () => {
+  on("btn-git-check", "click", async () => {
     try {
       const g = await api("/api/system/git-status");
       STATE.git = g;
@@ -531,7 +586,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   async function triggerGitPullFromUI() {
-    const outEl = document.getElementById("git-pull-output");
+    const outEl = byId("git-pull-output");
     if (outEl) {
       outEl.classList.remove("hidden");
       outEl.textContent = "Pulling latest code from GitHub...";
@@ -548,9 +603,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  document.getElementById("btn-git-pull").addEventListener("click", triggerGitPullFromUI);
-  const hdrPull = document.getElementById("btn-hdr-git-pull");
-  if (hdrPull) hdrPull.addEventListener("click", triggerGitPullFromUI);
+  on("btn-git-pull", "click", triggerGitPullFromUI);
+  on("btn-hdr-git-pull", "click", triggerGitPullFromUI);
 
   loadOverview();
 });
