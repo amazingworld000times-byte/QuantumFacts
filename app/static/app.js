@@ -45,7 +45,7 @@ function statusBadge(status) {
 
 function renderOverview() {
   const { settings, anchors, jobs, scheduler, disk, git, youtube, env_keys } = STATE;
-  const activeAnchor = anchors.find((a) => a.id === settings.selected_anchor_id) || anchors[0];
+  const activeVoice = anchors.find((a) => a.id === settings.selected_anchor_id) || anchors[0];
 
   document.getElementById("stat-scheduler").innerHTML = scheduler.enabled
     ? `<span class="text-emerald-400">Active</span> <span class="text-xs font-mono text-slate-400">(${escapeHtml(scheduler.cron)})</span>`
@@ -54,8 +54,9 @@ function renderOverview() {
     ? `Next run: ${new Date(scheduler.next_run).toLocaleString()}`
     : "Enable auto-schedule in Tab 3";
 
-  document.getElementById("stat-anchor").textContent = activeAnchor ? activeAnchor.name : "—";
-  document.getElementById("stat-mode").textContent = `Mode: ${settings.video_mode} • ${settings.target_long_minutes}m long / ${settings.target_short_seconds}s short`;
+  document.getElementById("stat-anchor").textContent = activeVoice ? activeVoice.name : "—";
+  const cmLabel = settings.content_mode === "world_amazing_comic" ? "World Comic" : "POV Life & Finance";
+  document.getElementById("stat-mode").textContent = `${cmLabel} • ${settings.video_mode} • Zero Anchor Photo`;
 
   document.getElementById("stat-youtube").innerHTML = youtube.connected
     ? `<span class="text-emerald-400">${escapeHtml(youtube.channel_title)}</span>`
@@ -81,6 +82,7 @@ function renderOverview() {
   }
 
   // Quick-run dropdowns
+  document.getElementById("run-content-mode").value = settings.content_mode || "pov_life_finance";
   document.getElementById("run-video-mode").value = settings.video_mode || "both";
   document.getElementById("run-backend").value = settings.execution_backend || "github_actions";
   const anchorSelect = document.getElementById("run-anchor-id");
@@ -91,14 +93,20 @@ function renderOverview() {
   // Jobs table
   const tbody = document.getElementById("jobs-tbody");
   if (!jobs.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">No jobs yet. Click "Generate & Upload Video" above to test!</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">No jobs yet. Click "Generate 2D Comic Video" above to test!</td></tr>`;
   } else {
     tbody.innerHTML = jobs
       .map((j) => {
         const links = [];
-        if (j.youtube_long_url) links.push(`<a href="${escapeHtml(j.youtube_long_url)}" target="_blank" class="text-purple-400 hover:underline">Long 16:9</a>`);
-        if (j.youtube_short_url) links.push(`<a href="${escapeHtml(j.youtube_short_url)}" target="_blank" class="text-pink-400 hover:underline">Short 9:16</a>`);
-        if (j.github_run_url) links.push(`<a href="${escapeHtml(j.github_run_url)}" target="_blank" class="text-sky-400 hover:underline">GH Run</a>`);
+        if (j.youtube_long_url) links.push(`<a href="${escapeHtml(j.youtube_long_url)}" target="_blank" class="text-purple-400 hover:underline font-medium">Long 16:9</a>`);
+        if (j.youtube_short_url) links.push(`<a href="${escapeHtml(j.youtube_short_url)}" target="_blank" class="text-pink-400 hover:underline font-medium">Short 9:16</a>`);
+        if (j.github_run_url) {
+          if (j.dry_run && j.status === "completed") {
+            links.push(`<a href="${escapeHtml(j.github_run_url)}#artifacts" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 font-semibold">📥 Preview Video (GitHub)</a>`);
+          } else {
+            links.push(`<a href="${escapeHtml(j.github_run_url)}" target="_blank" class="text-sky-400 hover:underline">GH Run</a>`);
+          }
+        }
         const cleanupBadge = j.source_deleted
           ? `<span class="text-xs text-emerald-400">Deleted (${j.freed_mb} MB)</span>`
           : `<span class="text-xs text-slate-500">—</span>`;
@@ -108,13 +116,13 @@ function renderOverview() {
               <div class="font-mono text-xs text-slate-200">${escapeHtml(j.id)}</div>
               <div class="text-xs text-slate-500">${new Date(j.created_at).toLocaleString()}</div>
             </td>
-            <td class="py-3 pr-3">${statusBadge(j.status)} ${j.dry_run ? '<span class="text-[10px] text-slate-400 ml-1">DRY</span>' : ""}</td>
+            <td class="py-3 pr-3">${statusBadge(j.status)} ${j.dry_run ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 ml-1">DRY</span>' : ""}</td>
             <td class="py-3 pr-3 text-xs">
               <div class="text-slate-200 font-medium">${escapeHtml(j.video_mode)} (${escapeHtml(j.backend)})</div>
               <div class="text-slate-400">${escapeHtml(j.anchor_id)}</div>
             </td>
             <td class="py-3 pr-3 max-w-xs truncate text-xs text-slate-300" title="${escapeHtml(j.story_title || j.custom_topic)}">${escapeHtml(j.story_title || j.custom_topic || "Auto-discovering...")}</td>
-            <td class="py-3 pr-3 text-xs space-x-2">${links.join(" • ") || '<span class="text-slate-500">—</span>'}</td>
+            <td class="py-3 pr-3 text-xs space-x-2">${links.join(" ") || '<span class="text-slate-500">—</span>'}</td>
             <td class="py-3 pr-3">${cleanupBadge}</td>
             <td class="py-3"><button onclick="viewJobLogs('${escapeHtml(j.id)}')" class="text-xs px-2.5 py-1 rounded-lg border border-slate-700 hover:bg-slate-800">View</button></td>
           </tr>`;
@@ -130,51 +138,71 @@ function renderOverview() {
 }
 
 let ACTIVE_AUDIO = null;
+let ACTIVE_BTN = null;
 function playVoiceSample(url, btnEl) {
   if (ACTIVE_AUDIO) {
     ACTIVE_AUDIO.pause();
     ACTIVE_AUDIO = null;
+    if (ACTIVE_BTN) ACTIVE_BTN.textContent = "🔊 Play Tamil Voice Sample";
   }
   const audio = new Audio(url);
   ACTIVE_AUDIO = audio;
-  const orig = btnEl.textContent;
-  btnEl.textContent = "🔊 Playing Tamil Voice...";
-  audio.onended = () => { btnEl.textContent = orig; };
-  audio.onerror = () => { btnEl.textContent = orig; showToast("Voice sample unavailable.", false); };
-  audio.play().catch(() => { btnEl.textContent = orig; });
+  ACTIVE_BTN = btnEl;
+  btnEl.textContent = "🔊 Playing Deep Bass Sample...";
+  audio.onended = () => {
+    btnEl.textContent = "🔊 Play Tamil Voice Sample";
+    ACTIVE_AUDIO = null;
+  };
+  audio.onerror = () => {
+    btnEl.textContent = "🔊 Play Tamil Voice Sample";
+    showToast("Voice sample unavailable.", false);
+  };
+  audio.play().catch(() => {
+    btnEl.textContent = "🔊 Play Tamil Voice Sample";
+  });
 }
 
-function renderAnchors() {
+function renderVoiceModels() {
   const { anchors, settings } = STATE;
   const grid = document.getElementById("anchors-grid");
   grid.innerHTML = anchors
     .map((a) => {
       const selected = a.id === settings.selected_anchor_id;
-      const previewMedia = a.video_preview_url
-        ? `<video src="${escapeHtml(a.video_preview_url)}" poster="${escapeHtml(a.portrait_url || "")}" autoplay loop muted playsinline class="w-full aspect-video object-cover rounded-xl border border-slate-800 bg-slate-950"></video>`
-        : a.portrait_url
-          ? `<img src="${escapeHtml(a.portrait_url)}" class="w-full aspect-video object-cover rounded-xl border border-slate-800 bg-slate-950" />`
-          : `<div class="w-full aspect-video rounded-xl flex items-center justify-center text-4xl font-bold text-white" style="background:${escapeHtml(a.accent_color || "#9333ea")}">${escapeHtml((a.name || "A")[0])}</div>`;
+      const isMale = (a.gender || "male").toLowerCase() === "male";
+      const bassDb = Number(a.bass_boost_db ?? 7);
+      const accent = a.accent_color || "#f5d033";
       return `
-        <div class="anchor-card glass-card rounded-2xl p-4 flex flex-col justify-between gap-3 ${selected ? "selected" : ""}">
-          <div class="relative">
-            ${previewMedia}
-            <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-              ${a.video_preview_url ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-red-600/90 text-white font-bold tracking-wide">● LIVE ANIMATED</span>' : ""}
+        <div class="anchor-card glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 border-l-4 ${selected ? "selected ring-1 ring-amber-400/50" : ""}" style="border-left-color:${escapeHtml(accent)}">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] px-2.5 py-0.5 rounded-full font-bold tracking-wide ${isMale ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "bg-purple-500/20 text-purple-300 border border-purple-500/30"}">
+                🎙️ ${isMale ? "MALE • DEEP BASS" : "FEMALE • VOICE ONLY"} ${bassDb > 0 ? `+${bassDb}dB` : ""}
+              </span>
               ${selected ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600/95 text-white font-bold">✓ ACTIVE</span>' : ""}
             </div>
-            ${a.voice_sample_url ? `<button type="button" onclick="playVoiceSample('${escapeHtml(a.voice_sample_url)}', this)" class="absolute bottom-2.5 right-2.5 px-3 py-1.5 rounded-lg bg-slate-950/85 hover:bg-purple-600 text-xs font-semibold text-white border border-slate-700 backdrop-blur transition">🔊 Hear Tamil Voice</button>` : ""}
+
+            <div>
+              <h3 class="font-bold text-white text-base leading-snug">${escapeHtml(a.name)}</h3>
+              <p class="text-xs text-slate-400 mt-1">${escapeHtml(a.tagline)}</p>
+            </div>
+
+            <div class="rounded-xl bg-slate-900/75 border border-slate-800 px-3 py-2 text-[11px] font-mono text-slate-300 flex flex-wrap gap-x-3 gap-y-1">
+              <span>Gemini: <strong class="text-amber-300">${escapeHtml(a.gemini_voice || "Charon")}</strong></span>
+              <span>Pitch: <strong>${escapeHtml(a.tts_pitch || "-8Hz")}</strong></span>
+              <span>Rate: <strong>${escapeHtml(a.tts_rate || "+6%")}</strong></span>
+            </div>
+
+            ${
+              a.voice_sample_url
+                ? `<button type="button" onclick="playVoiceSample('${escapeHtml(a.voice_sample_url)}', this)" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-amber-500 hover:text-slate-950 text-xs font-bold text-amber-300 border border-amber-500/35 transition">🔊 Play Tamil Voice Sample</button>`
+                : `<div class="text-xs text-slate-500 italic py-1">Custom voice model (synthesized live during render)</div>`
+            }
           </div>
-          <div class="min-w-0">
-            <h3 class="font-bold text-white text-base truncate">${escapeHtml(a.name)}</h3>
-            <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(a.tagline)}</p>
-            <div class="text-[11px] text-purple-300 mt-1 font-mono">Gemini Voice: ${escapeHtml(a.gemini_voice || "Aoede")} • Fallback: ${escapeHtml(a.tts_voice)}</div>
-          </div>
-          <div class="text-xs text-slate-300 bg-slate-900/70 rounded-xl p-2.5 italic">“${escapeHtml(a.greeting_tamil)}”</div>
-          <div class="flex items-center justify-between pt-1">
-            <button onclick="selectAnchor('${escapeHtml(a.id)}')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
-              selected ? "bg-emerald-600/20 text-emerald-300 border border-emerald-500/40" : "bg-purple-600 hover:bg-purple-500 text-white"
-            }">${selected ? "Selected Default" : "Set as Active Anchor"}</button>
+
+          <div class="flex items-center justify-between pt-2 border-t border-slate-800/80">
+            <button onclick="selectAnchor('${escapeHtml(a.id)}')" class="px-3.5 py-1.5 rounded-lg text-xs font-bold ${
+              selected ? "bg-emerald-600/20 text-emerald-300 border border-emerald-500/40" : "bg-amber-500 hover:bg-amber-400 text-slate-950"
+            }">${selected ? "Active Default" : "Use This Voice"}</button>
             <div class="flex gap-2">
               <button onclick="openAnchorEditor('${escapeHtml(a.id)}')" class="px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs">Customize</button>
               ${!a.is_builtin ? `<button onclick="removeAnchor('${escapeHtml(a.id)}')" class="px-3 py-1.5 rounded-lg border border-red-800 text-red-400 hover:bg-red-950 text-xs">Delete</button>` : ""}
@@ -192,17 +220,16 @@ function renderSettingsForms() {
   document.getElementById("set-schedule-cron").value = s.schedule_cron || "0 18 */2 * *";
   document.getElementById("set-schedule-tz").value = s.schedule_timezone || "Asia/Kolkata";
   document.getElementById("set-video-mode").value = s.video_mode || "both";
-  document.getElementById("set-presentation-style").value = s.presentation_style || "cinematic_explainer";
-  document.getElementById("set-voice-modulation").value = s.voice_modulation_style || "viral_tamil_explainer";
+  document.getElementById("set-content-mode").value = s.content_mode || "pov_life_finance";
+  document.getElementById("set-caption-style").value = s.caption_style || "tanglish_karaoke";
+  document.getElementById("set-voice-modulation").value = s.voice_modulation_style || "pov_deep_storyteller";
   document.getElementById("set-execution-backend").value = s.execution_backend || "github_actions";
   document.getElementById("set-language").value = s.language || "ta";
 
-  document.getElementById("set-long-min").value = s.target_long_minutes || 9;
-  document.getElementById("lbl-long-min").textContent = s.target_long_minutes || 9;
-  document.getElementById("set-anchor-ratio").value = s.anchor_ratio_percent || 20;
-  document.getElementById("lbl-anchor-ratio").textContent = s.anchor_ratio_percent || 20;
-  document.getElementById("set-broll-count").value = s.ai_broll_clip_count ?? 3;
-  document.getElementById("lbl-broll-count").textContent = s.ai_broll_clip_count ?? 3;
+  document.getElementById("set-long-min").value = s.target_long_minutes || 10;
+  document.getElementById("lbl-long-min").textContent = s.target_long_minutes || 10;
+  document.getElementById("set-broll-count").value = s.ai_broll_clip_count ?? 2;
+  document.getElementById("lbl-broll-count").textContent = s.ai_broll_clip_count ?? 2;
 
   document.getElementById("set-topic-niche").value = s.topic_niche || "";
   document.getElementById("set-blocked-keywords").value = s.blocked_keywords || "";
@@ -215,8 +242,8 @@ function renderSettingsForms() {
     ? `Connected to "${yt.channel_title}" (${yt.channel_id}) — last updated ${new Date(yt.updated_at).toLocaleString()}`
     : "Not connected yet. Configure YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in .env, then click Connect YouTube OAuth.";
   document.getElementById("set-yt-privacy").value = s.youtube_privacy || "private";
-  document.getElementById("set-yt-category").value = s.youtube_category_id || "28";
-  document.getElementById("set-channel-name").value = s.channel_display_name || "";
+  document.getElementById("set-yt-category").value = s.youtube_category_id || "27";
+  document.getElementById("set-channel-name").value = s.channel_display_name || "QuantumFacts";
   document.getElementById("set-synthetic-media").checked = !!s.contains_synthetic_media;
   document.getElementById("set-delete-after").checked = !!s.delete_source_after_upload;
   document.getElementById("set-hashtags").value = s.default_hashtags || "";
@@ -233,21 +260,19 @@ function renderSettingsForms() {
   document.getElementById("set-gh-workflow").value = s.github_workflow_file || "render_and_upload.yml";
 
   document.getElementById("set-llm-primary").value = s.llm_primary || "gemini";
-  document.getElementById("set-gemini-model").value = s.gemini_model || "gemini-flash-latest";
-  document.getElementById("set-groq-model").value = s.groq_model || "openai/gpt-oss-120b";
+  document.getElementById("set-gemini-model").value = s.gemini_model || "gemini-3.1-flash-lite";
+  document.getElementById("set-groq-model").value = s.groq_model || "qwen/qwen3.8-27b";
   document.getElementById("set-tts-provider").value = s.tts_provider || "gemini_tts";
-  document.getElementById("set-image-provider").value = s.image_provider || "cloudflare_lucid";
-  document.getElementById("set-enable-stock").checked = !!s.enable_stock_broll;
-  document.getElementById("set-hf-anchor-space").value = s.hf_talking_head_space || "local_wav2lip_onnx";
-  document.getElementById("set-hf-video-space").value = s.hf_video_space || "zerogpu-aoti/wan2-2-fp8da-aoti-faster";
-  document.getElementById("set-hf-timeout").value = s.hf_space_timeout_sec || 180;
+  document.getElementById("set-image-provider").value = s.image_provider || "cloudflare_flux_comic";
+  document.getElementById("set-hf-video-space").value = s.hf_video_space || "multimodalart/wan2-1-fast";
+  document.getElementById("set-hf-timeout").value = s.hf_space_timeout_sec || 140;
 }
 
 function renderRssList(feeds) {
   const wrap = document.getElementById("rss-list");
   wrap.innerHTML = feeds
     .map(
-      (f, idx) => `
+      (f) => `
       <div class="rss-row flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-slate-900/60 border border-slate-800">
         <input type="checkbox" class="rss-enabled w-4 h-4" ${f.enabled ? "checked" : ""} />
         <input type="text" class="rss-name flex-1 min-w-[160px] rounded-lg px-2.5 py-1.5 text-xs" value="${escapeHtml(f.name)}" placeholder="Feed name" />
@@ -274,7 +299,7 @@ async function loadOverview() {
     if (!data) return;
     STATE = data;
     renderOverview();
-    renderAnchors();
+    renderVoiceModels();
     renderSettingsForms();
   } catch (err) {
     showToast(`Failed to load dashboard: ${err.message}`, false);
@@ -284,7 +309,7 @@ async function loadOverview() {
 async function selectAnchor(id) {
   try {
     await api("/api/settings", { method: "PUT", body: JSON.stringify({ selected_anchor_id: id }) });
-    showToast("Active AI Tamil anchor updated!");
+    showToast("Active narrator voice updated!");
     await loadOverview();
   } catch (err) {
     showToast(err.message, false);
@@ -294,29 +319,27 @@ async function selectAnchor(id) {
 function openAnchorEditor(id = "") {
   const editor = document.getElementById("anchor-editor");
   const existing = STATE.anchors.find((a) => a.id === id);
-  document.getElementById("anchor-editor-title").textContent = existing ? `Customize Anchor: ${existing.name}` : "Add New Custom AI Anchor";
+  document.getElementById("anchor-editor-title").textContent = existing ? `Customize Voice: ${existing.name}` : "Add New Deep Bass Voice Model";
   document.getElementById("edit-anchor-id").value = existing ? existing.id : "";
   document.getElementById("edit-anchor-name").value = existing ? existing.name : "";
+  document.getElementById("edit-anchor-gender").value = existing ? (existing.gender || "male") : "male";
   document.getElementById("edit-anchor-tagline").value = existing ? existing.tagline : "";
-  document.getElementById("edit-anchor-gemini-voice").value = existing ? (existing.gemini_voice || "Aoede") : "Aoede";
-  document.getElementById("edit-anchor-voice").value = existing ? existing.tts_voice : "ta-IN-PallaviNeural";
-  document.getElementById("edit-anchor-style").value = existing ? (existing.voice_style || "Warm, engaging Tamil TV news anchor") : "Warm, engaging Tamil TV news anchor";
-  document.getElementById("edit-anchor-color").value = existing ? existing.accent_color : "#9333ea";
-  document.getElementById("edit-anchor-rate").value = existing ? existing.tts_rate : "+4%";
-  document.getElementById("edit-anchor-pitch").value = existing ? existing.tts_pitch : "+0Hz";
-  document.getElementById("edit-anchor-greeting").value = existing ? existing.greeting_tamil : "வணக்கம் நண்பர்களே!";
-  document.getElementById("edit-anchor-url").value = existing ? existing.portrait_url : "";
-  document.getElementById("edit-anchor-video-url").value = existing ? (existing.video_preview_url || "") : "";
-  document.getElementById("edit-anchor-prompt").value = existing ? existing.portrait_prompt : "";
+  document.getElementById("edit-anchor-gemini-voice").value = existing ? (existing.gemini_voice || "Charon") : "Charon";
+  document.getElementById("edit-anchor-voice").value = existing ? existing.tts_voice : "ta-IN-ValluvarNeural";
+  document.getElementById("edit-anchor-bass").value = existing ? Number(existing.bass_boost_db ?? 7) : 7;
+  document.getElementById("edit-anchor-style").value = existing ? (existing.voice_style || "") : "Deep bass resonant South Indian male Tamil storyteller";
+  document.getElementById("edit-anchor-color").value = existing ? existing.accent_color : "#f5d033";
+  document.getElementById("edit-anchor-rate").value = existing ? existing.tts_rate : "+6%";
+  document.getElementById("edit-anchor-pitch").value = existing ? existing.tts_pitch : "-8Hz";
   editor.classList.remove("hidden");
   editor.scrollIntoView({ behavior: "smooth" });
 }
 
 async function removeAnchor(id) {
-  if (!confirm("Delete this custom anchor?")) return;
+  if (!confirm("Delete this custom voice model?")) return;
   try {
     await api(`/api/anchors/${encodeURIComponent(id)}`, { method: "DELETE" });
-    showToast("Custom anchor deleted.");
+    showToast("Custom voice model deleted.");
     await loadOverview();
   } catch (err) {
     showToast(err.message, false);
@@ -346,7 +369,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (document.getElementById(`tab-${t}`)) switchTab(t);
   }
 
-  ["set-long-min:lbl-long-min", "set-anchor-ratio:lbl-anchor-ratio", "set-broll-count:lbl-broll-count"].forEach((pair) => {
+  ["set-long-min:lbl-long-min", "set-broll-count:lbl-broll-count"].forEach((pair) => {
     const [inp, lbl] = pair.split(":");
     document.getElementById(inp).addEventListener("input", (e) => {
       document.getElementById(lbl).textContent = e.target.value;
@@ -369,6 +392,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const res = await api("/api/jobs/trigger", {
         method: "POST",
         body: JSON.stringify({
+          content_mode: document.getElementById("run-content-mode").value,
           video_mode: document.getElementById("run-video-mode").value,
           anchor_id: document.getElementById("run-anchor-id").value,
           backend: document.getElementById("run-backend").value,
@@ -390,40 +414,19 @@ document.addEventListener("DOMContentLoaded", () => {
         body: JSON.stringify({
           id: document.getElementById("edit-anchor-id").value,
           name: document.getElementById("edit-anchor-name").value,
+          gender: document.getElementById("edit-anchor-gender").value,
           tagline: document.getElementById("edit-anchor-tagline").value,
           gemini_voice: document.getElementById("edit-anchor-gemini-voice").value,
           voice_style: document.getElementById("edit-anchor-style").value,
           tts_voice: document.getElementById("edit-anchor-voice").value,
+          bass_boost_db: Number(document.getElementById("edit-anchor-bass").value || 7),
           accent_color: document.getElementById("edit-anchor-color").value,
           tts_rate: document.getElementById("edit-anchor-rate").value,
           tts_pitch: document.getElementById("edit-anchor-pitch").value,
-          greeting_tamil: document.getElementById("edit-anchor-greeting").value,
-          portrait_url: document.getElementById("edit-anchor-url").value,
-          video_preview_url: document.getElementById("edit-anchor-video-url").value,
-          portrait_prompt: document.getElementById("edit-anchor-prompt").value,
         }),
       });
       document.getElementById("anchor-editor").classList.add("hidden");
-      showToast("Anchor persona saved!");
-      await loadOverview();
-    } catch (err) {
-      showToast(err.message, false);
-    }
-  });
-
-  document.getElementById("btn-upload-portrait").addEventListener("click", async () => {
-    const id = document.getElementById("edit-anchor-id").value;
-    const fileInput = document.getElementById("upload-portrait-file");
-    if (!id) return showToast("Save the new anchor first, then upload a portrait.", false);
-    if (!fileInput.files.length) return showToast("Choose an image file first.", false);
-    const formData = new FormData();
-    formData.append("file", fileInput.files[0]);
-    try {
-      const resp = await fetch(`/api/anchors/${encodeURIComponent(id)}/upload-portrait`, { method: "POST", body: formData });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.detail || "Upload failed");
-      document.getElementById("edit-anchor-url").value = data.portrait_url;
-      showToast("Portrait uploaded!");
+      showToast("Voice model saved!");
       await loadOverview();
     } catch (err) {
       showToast(err.message, false);
@@ -440,19 +443,19 @@ document.addEventListener("DOMContentLoaded", () => {
           schedule_cron: document.getElementById("set-schedule-cron").value.trim(),
           schedule_timezone: document.getElementById("set-schedule-tz").value.trim(),
           video_mode: document.getElementById("set-video-mode").value,
-          presentation_style: document.getElementById("set-presentation-style").value,
+          content_mode: document.getElementById("set-content-mode").value,
+          caption_style: document.getElementById("set-caption-style").value,
           voice_modulation_style: document.getElementById("set-voice-modulation").value,
           execution_backend: document.getElementById("set-execution-backend").value,
           language: document.getElementById("set-language").value,
           target_long_minutes: Number(document.getElementById("set-long-min").value),
-          anchor_ratio_percent: Number(document.getElementById("set-anchor-ratio").value),
           ai_broll_clip_count: Number(document.getElementById("set-broll-count").value),
           topic_niche: document.getElementById("set-topic-niche").value.trim(),
           blocked_keywords: document.getElementById("set-blocked-keywords").value.trim(),
           rss_feeds: collectRssFeeds(),
         }),
       });
-      showToast("Schedule, format & RSS feeds saved!");
+      showToast("Schedule, POV style & RSS feeds saved!");
       await loadOverview();
     } catch (err) {
       showToast(err.message, false);
@@ -504,8 +507,6 @@ document.addEventListener("DOMContentLoaded", () => {
           groq_model: document.getElementById("set-groq-model").value.trim(),
           tts_provider: document.getElementById("set-tts-provider").value,
           image_provider: document.getElementById("set-image-provider").value,
-          enable_stock_broll: document.getElementById("set-enable-stock").checked,
-          hf_talking_head_space: document.getElementById("set-hf-anchor-space").value.trim(),
           hf_video_space: document.getElementById("set-hf-video-space").value.trim(),
           hf_space_timeout_sec: Number(document.getElementById("set-hf-timeout").value),
         }),

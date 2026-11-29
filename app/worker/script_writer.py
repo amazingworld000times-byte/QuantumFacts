@@ -16,18 +16,19 @@ logger = logging.getLogger("tamil_studio.script")
 BANNED_GREETINGS = [
     "வணக்கம் நண்பர்களே",
     "வணக்கம்!",
+    "வணக்கம்",
     "ஹலோ நண்பர்களே",
     "ஹலோ எவ்ரிஒன்",
     "hi friends",
     "hello friends",
     "welcome to our channel",
     "welcome back",
+    "vanakkam nanbargale",
 ]
 
 
 def _extract_json_block(text: str) -> dict[str, Any]:
     cleaned = text.strip()
-    # Strip <think>...</think> blocks if model emits reasoning tokens (e.g. Qwen3)
     cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL).strip()
     fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, re.DOTALL)
     if fence:
@@ -50,95 +51,117 @@ def _strip_banned_intros(narration: str) -> str:
 
 def _build_storyboard_prompt(story: NewsStory, config: dict[str, Any]) -> str:
     mode = config.get("video_mode", "both")
-    pres_style = config.get("presentation_style", "cinematic_explainer")
+    content_mode = config.get("content_mode", "pov_life_finance")
     lang = config.get("language", "ta")
-    target_min = int(config.get("target_long_minutes", 9))
+    target_min = int(config.get("target_long_minutes", 10))
 
     if mode == "short":
-        num_scenes = 7
+        num_scenes = 6
         words_per_scene = "16-24"
-        duration_hint = "50-56 seconds total — FAST CUTS every 6-8 seconds!"
+        duration_hint = "50-56 seconds total — tight emotional POV cuts every 7-9 seconds!"
     else:
-        num_scenes = max(12, min(20, int(target_min * 2)))
-        words_per_scene = "55-80"
-        duration_hint = f"around {target_min} minutes total with fast-paced visual changes!"
+        num_scenes = max(12, min(16, int(target_min * 1.4)))
+        words_per_scene = "60-85"
+        duration_hint = f"around {target_min} minutes total with deep emotional storytelling & concrete math!"
 
-    if pres_style == "cinematic_explainer":
-        scene_type_rule = (
-            'ALL scenes MUST have "type": "broll_video" (100% full-screen moving AI video & real documentary footage — NO news anchor desk scenes!).'
+    if content_mode == "pov_life_finance":
+        story_role = (
+            "You are a viral Tamil YouTube POV storyteller (EXACTLY in the hit style of 'POV Panam' & 'Margin Machi'). "
+            "You turn relatable South Indian middle-class life, salary, career, abroad-vs-hometown, business economics, "
+            "and money choices into an emotional, realistic FIRST-PERSON POV 2D comic story with real rupee math and "
+            "practical life rules at the end."
         )
-    elif pres_style == "hd_anchor_hook":
-        scene_type_rule = (
-            'Scene 1 ONLY has "type": "anchor" (short 6-8s punchy hook); ALL remaining scenes MUST have "type": "broll_video".'
-        )
+        title_example = "₹24,000 சம்பளம் vs Dubai ₹1.5 லட்சம்... 10 வருஷம் கழிச்சு யாரு ஜெயிச்சா? | POV"
     else:
-        scene_type_rule = (
-            'Scene 1 and final scene have "type": "anchor"; ALL middle scenes MUST have "type": "broll_video".'
+        story_role = (
+            "You are a viral Tamil YouTube 2D graphic-novel storyteller turning extraordinary real-world science, "
+            "technology, and world discoveries into a gripping, visual 2D comic story with shocking facts and numbers."
         )
+        title_example = "உலகையே ஷாக் ஆக்கிய கண்டுபிடிப்பு... நிஜமாவே இது சாத்தியமா? | Tamil"
 
     lang_guide = (
-        """SPOKEN COLLOQUIAL TAMIL (பேச்சுத் தமிழ் — EXACTLY like Margin Machi / Almost Everything Tamil / Madan Gowri YouTube style!):
-- STRICTLY FORBIDDEN: NEVER start with "வணக்கம் நண்பர்களே", "வணக்கம்", "ஹலோ", "Hi friends", "Welcome to our channel", or "இன்று நாம் பார்க்கப் போகும் தலைப்பு".
-- Start at 0.0 seconds with a SHOCKING COLD-OPEN HOOK question or unbelievable fact!
-- Write the way smart young Tamils ACTUALLY talk on viral YouTube videos — NOT textbook news Tamil!
-  * USE natural spoken forms: "நடக்குது", "பண்ணிருக்கு", "யோசிச்சு பாருங்க...", "தெரியுமா?", "ஆனா இங்கதான் செம ட்விஸ்ட்!", "சொன்னா நம்ப மாட்டீங்க!", "இப்போ பாருங்க...", "நிஜமாவே ஷாக் ஆயிடுவீங்க!"
-  * MIX natural everyday English words smoothly (Tanglish flow): "scientists", "shocking", "million", "secret", "data", "record", "research", "twist", "economics".
-  * AVOID robotic formal words like "வெளியிட்டுள்ள தகவலின்படி", "குறிப்பிடத்தக்கது", "முக்கிய அம்சங்கள்", "கருத்தை கமெண்ட் செய்யுங்கள்".
-  * Add natural rhythm cues: short sentences, ellipses (...) for suspense pauses, exclamation marks (!) for energy, and direct questions (?) for engagement!"""
+        """SPOKEN COLLOQUIAL TAMIL (பேச்சுத் தமிழ் — EXACTLY like 'POV Panam' viral Tamil storytelling!):
+- STRICTLY FORBIDDEN: NEVER start with "வணக்கம் நண்பர்களே", "வணக்கம்", "ஹலோ", "Hi friends", or "Welcome to our channel".
+- Start at 0.0 seconds with a gripping FIRST-PERSON COLD-OPEN HOOK (a concrete year, rupee salary, or emotional turning point!).
+- Write how a calm, deep-voiced, relatable Tamil elder brother actually speaks from the heart — NOT textbook Tamil news!
+  * USE authentic spoken Tamil: "நான்", "என் ஃப்ரெண்ட்", "யோசிச்சு பாருங்க...", "ஆனா அஞ்சு வருஷம் கழிச்சு தான் உண்மை புரிஞ்சது...", "மாச கடைசியில கையில மிஞ்சினது வெறும்...", "இங்கதான் நிறைய பேர் தப்பு பண்றோம்...".
+  * Blend natural everyday English money/life words smoothly: "salary", "EMI", "rent", "SIP", "savings", "reality", "compound", "emergency fund", "peace of mind".
+  * Use ellipses (...) for emotional deep-bass vocal pauses so the voiceover sounds deeply human and cinematic.
+- ALSO PROVIDE "caption_tanglish" FOR EVERY SCENE:
+  * An exact, easy-to-read Romanized Tanglish transcription of that scene's Tamil narration (e.g. "2016-la Tirunelveli-la oru private company-la ₹24,000 salary... aana en friend Dubai-ku ₹1.5 Lakh-ku ponan!").
+  * Keep rupee numbers as ₹24,000 / ₹1.5 Lakh / ₹1.5 Crore so the karaoke renderer highlights numbers in bright yellow!"""
         if lang == "ta"
-        else """HIGH-ENERGY CONVERSATIONAL YOUTUBE EXPLAINER ENGLISH (Veritasium / Johnny Harris / Kurzgesagt style):
-- ZERO "Hi friends", ZERO "Welcome back". Start at 0.0s with an irresistible cold-open hook!
-- Short, punchy, expressive sentences with natural pauses (...), questions (?), and dramatic twists!"""
+        else """EMOTIONAL FIRST-PERSON YOUTUBE POV STORYTELLING ENGLISH:
+- ZERO "Hi friends" or "Welcome back". Start at 0.0s with an unforgettable turning point!
+- Short, human, deeply relatable sentences with natural pauses (...) and concrete numbers.
+- Set "caption_tanglish" to the clean English caption text matching "narration"."""
     )
 
-    return f"""You are a viral Tamil YouTube storyteller creating a fast-paced, high-retention video about this real worldwide news story:
+    return f"""{story_role}
 
-STORY:
-- Headline: {story.title}
+STORY BRIEF:
+- Topic / Title: {story.title}
+- Context / Summary: {story.summary}
 - Source: {story.source}
-- Summary: {story.summary}
 
-VOICE & SCRIPT STYLE:
+VOICE & SCRIPT RULES:
 {lang_guide}
 
-STRUCTURE & VISUAL RULES:
-- Target length: {duration_hint}
-- Total scenes in "scenes": {num_scenes} scenes ({words_per_scene} words per scene).
-- Also provide 6-7 fast-cut scenes (15-22 words each, total ~52 seconds) in "short_scenes" for the vertical YouTube Short!
-- {scene_type_rule}
-- EVERY SINGLE SCENE MUST HAVE:
-  1. "emotion": one of ["shocked_hook", "curious_question", "dramatic_twist", "excited_reveal", "investigative_deepdive", "punchy_outro"] — vary emotions across scenes for rich voice modulation!
-  2. "stock_query": A UNIQUE, SPECIFIC 2-4 word English visual search query for finding REAL moving HD footage/photos (NEVER repeat the same stock_query across scenes! Example: Scene 1="giant leatherback turtle swimming", Scene 2="deep blue ocean coral reef", Scene 3="marine biologist tracking ocean", Scene 4="world ocean currents satellite").
-  3. "visual_prompt": A vivid, concrete English cinematic motion prompt describing real-world action (camera moving, subject moving, dramatic lighting, NO text/words in image).
-  4. "on_screen_headline": Ultra-short 2-5 word punchy hook phrase for on-screen kinetic callout.
+2D COMIC STORYBOARD & VISUAL CONSISTENCY RULES:
+1. Define a clear "character_bible" (1-2 recurring South Indian comic characters with exact hair, age, skin tone, and clothing so every scene features the SAME recognizable protagonist!).
+2. Target length: {duration_hint}
+3. Total scenes in "scenes": {num_scenes} scenes ({words_per_scene} words per scene).
+4. Also provide 6 fast-cut high-retention scenes (16-22 words each, total ~52 seconds) in "short_scenes" for the vertical YouTube Short!
+5. ZERO anchor desk scenes — 100% faceless 2D South Indian comic illustrations! Every scene MUST have "type": "comic_scene".
+6. For EVERY scene, provide:
+   - "emotion": one of ["pov_emotional", "shocked_hook", "curious_question", "dramatic_twist", "excited_reveal", "wisdom_rule", "punchy_outro"]
+   - "narration": Spoken Tamil narration (NO banned greetings!)
+   - "caption_tanglish": Exact readable Tanglish matching "narration" (with ₹ figures preserved!)
+   - "comic_scene_prompt": Concrete visual description of a 2D comic panel in English featuring the character(s) from character_bible (location, emotion, action, lighting, props — NEVER ask for text/words/letters inside the artwork!).
+   - "metric_label": Short uppercase English stat label for top-right glass notification card (e.g. "10 YEARS EARNED", "MONTHLY EMI", "NET WORTH YEAR 10") — use on key math scenes, otherwise ""!
+   - "metric_value": Bold rupee/number figure for the notification card (e.g. "₹1.5 Crore+", "₹24,000 / mo", "₹65 Lakh Interest") — or "" when metric_label is ""!
+   - "rule_tag": Short uppercase rule tag for top-left golden-bar callout card (e.g. "RULE 1", "THE TRAP", "REALITY CHECK", "KEY LESSON") — use on lesson/twist scenes, otherwise ""!
+   - "rule_text": Concise 4-9 word takeaway line for the rule card (e.g. "Build 6-month emergency fund before any EMI") — or "" when rule_tag is ""!
+   - "stock_query": 2-4 concrete English words for a real-world photographable place/subject (e.g. "dubai city skyline", "indian office desk laptop", "chennai street traffic", "family home kitchen coffee") — NEVER abstract words like "split screen", "chart", "comparison", or "calendar"!
 
-Return ONLY valid JSON:
+Return ONLY valid raw JSON matching this exact schema:
 {{
-  "youtube_title": "Viral high-CTR title (spoken Tamil + English hook keyword, max 92 chars)",
-  "youtube_description": "Engaging 2-paragraph summary in spoken Tamil + source link",
-  "tags": ["TamilFacts", "QuantumFacts", "AmazingWorldTamil", "ScienceTamil", "ViralTamil"],
-  "thumbnail_headline": "3-4 SHOCKING WORDS",
+  "character_bible": "Karthik: 27-year-old South Indian Tamil man, warm brown skin, short black hair, light stubble, wearing a neat light-blue checkered shirt and dark trousers. Arjun: 27-year-old Tamil friend, clean-shaven, wearing a navy polo shirt and silver watch.",
+  "youtube_title": "{title_example}",
+  "youtube_description": "Engaging 2-paragraph spoken Tamil description with clear takeaway summary and chapter breakdown.",
+  "tags": ["QuantumFacts", "TamilFinance", "POV", "MoneyLessonsTamil", "TamilStory", "SIPTamil"],
+  "thumbnail_headline": "₹24K vs ₹1.5L — யாரு ஜெயிச்சா?",
+  "thumbnail_left_badge": "₹24,000 HOMETOWN",
+  "thumbnail_right_badge": "₹1.5L DUBAI",
   "short_title": "Viral Short title with #Shorts (max 88 chars)",
   "scenes": [
     {{
       "scene_number": 1,
-      "type": "broll_video",
+      "type": "comic_scene",
       "emotion": "shocked_hook",
-      "narration": "Cold-open shocking spoken Tamil hook...",
-      "on_screen_headline": "3-5 word punchy hook",
-      "stock_query": "unique specific english keywords",
-      "visual_prompt": "Cinematic 4k moving camera shot of..."
+      "narration": "Cold-open spoken Tamil POV narration...",
+      "caption_tanglish": "Exact Tanglish caption with ₹ figures...",
+      "comic_scene_prompt": "Warm sunlit South Indian street corner, Karthik holding a paper job offer letter looking thoughtfully at a distant airport airplane...",
+      "metric_label": "STARTING SALARY",
+      "metric_value": "₹24,000 / mo",
+      "rule_tag": "",
+      "rule_text": "",
+      "stock_query": "south india street morning office"
     }}
   ],
   "short_scenes": [
     {{
       "scene_number": 1,
-      "type": "broll_video",
+      "type": "comic_scene",
       "emotion": "shocked_hook",
-      "narration": "Fast 7-second viral cold-open hook...",
-      "on_screen_headline": "3-4 word hook",
-      "stock_query": "unique specific english keywords",
-      "visual_prompt": "Cinematic moving shot of..."
+      "narration": "Fast 8-second POV hook...",
+      "caption_tanglish": "Fast Tanglish hook...",
+      "comic_scene_prompt": "Expressive 2D comic close-up of Karthik...",
+      "metric_label": "10 YEAR GAP",
+      "metric_value": "₹1.2 Crore",
+      "rule_tag": "",
+      "rule_text": "",
+      "stock_query": "indian office desk calculator"
     }}
   ]
 }}"""
@@ -148,17 +171,16 @@ async def _call_gemini(prompt: str, model: str) -> str:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
-    # Put fastest reliable models first (30s timeout each so a slow model never stalls the job!)
     ordered = [model, "gemini-3.1-flash-lite", "gemini-3-flash-preview"]
     models_to_try = list(dict.fromkeys(m for m in ordered if m))
     last_err: Exception | None = None
-    async with httpx.AsyncClient(timeout=35.0) as client:
+    async with httpx.AsyncClient(timeout=45.0) as client:
         for mdl in models_to_try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}"
             payload = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.85,
+                    "temperature": 0.82,
                     "responseMimeType": "application/json",
                 },
             }
@@ -188,14 +210,16 @@ async def _call_groq(prompt: str, model: str) -> str:
     ordered = [model, "qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
     models_to_try = list(dict.fromkeys(m for m in ordered if m))
     last_err: Exception | None = None
-    # Note: Avoid strict response_format=json_object on Groq as it fails with HTTP 400 on Tamil UTF-8 quotes
-    async with httpx.AsyncClient(timeout=40.0) as client:
+    async with httpx.AsyncClient(timeout=50.0) as client:
         for mdl in models_to_try:
             payload = {
                 "model": mdl,
-                "temperature": 0.8,
+                "temperature": 0.78,
                 "messages": [
-                    {"role": "system", "content": "Return ONLY a valid raw JSON object matching the user's schema. No markdown explanation."},
+                    {
+                        "role": "system",
+                        "content": "Return ONLY a valid raw JSON object matching the requested schema. No extra text or markdown.",
+                    },
                     {"role": "user", "content": prompt},
                 ],
             }
@@ -209,87 +233,165 @@ async def _call_groq(prompt: str, model: str) -> str:
     raise RuntimeError(str(last_err or "Groq API failed"))
 
 
-def _clean_storyboard(parsed: dict[str, Any], story: NewsStory, pres_style: str) -> dict[str, Any]:
+def _clean_storyboard(parsed: dict[str, Any], story: NewsStory) -> dict[str, Any]:
+    char_bible = str(
+        parsed.get("character_bible")
+        or "Karthik: 27-year-old South Indian Tamil man, warm brown skin, short black hair, neat light-blue checkered shirt and dark trousers."
+    ).strip()
+    parsed["character_bible"] = char_bible
+
+    default_emotions = [
+        "shocked_hook",
+        "pov_emotional",
+        "curious_question",
+        "dramatic_twist",
+        "excited_reveal",
+        "wisdom_rule",
+        "punchy_outro",
+    ]
     for list_key in ("scenes", "short_scenes"):
         items = parsed.get(list_key) or []
         for idx, sc in enumerate(items):
+            sc["type"] = "comic_scene"  # 100% faceless 2D comic — NEVER show an anchor!
             sc["narration"] = _strip_banned_intros(str(sc.get("narration", "")))
-            sc.setdefault("emotion", ["shocked_hook", "curious_question", "investigative_deepdive", "dramatic_twist", "excited_reveal", "punchy_outro"][idx % 6])
+            if not sc.get("caption_tanglish"):
+                sc["caption_tanglish"] = sc["narration"]
+            else:
+                sc["caption_tanglish"] = _strip_banned_intros(str(sc["caption_tanglish"]))
+            sc.setdefault("emotion", default_emotions[idx % len(default_emotions)])
             sc.setdefault("stock_query", story.title[:40])
-            sc.setdefault("visual_prompt", f"Cinematic moving footage of {sc['stock_query']}")
-            sc.setdefault("on_screen_headline", story.title[:48])
-            if pres_style == "cinematic_explainer":
-                sc["type"] = "broll_video"
-            elif pres_style == "hd_anchor_hook":
-                sc["type"] = "anchor" if idx == 0 else "broll_video"
+            raw_prompt = str(sc.get("comic_scene_prompt") or sc.get("visual_prompt") or story.title).strip()
+            sc["comic_scene_prompt"] = raw_prompt
+            sc["visual_prompt"] = raw_prompt
+            sc["metric_label"] = str(sc.get("metric_label") or "").strip()[:36]
+            sc["metric_value"] = str(sc.get("metric_value") or "").strip()[:28]
+            sc["rule_tag"] = str(sc.get("rule_tag") or "").strip()[:28]
+            sc["rule_text"] = str(sc.get("rule_text") or "").strip()[:90]
+            sc.setdefault("on_screen_headline", sc["rule_text"] or sc["metric_value"] or story.title[:42])
+
     parsed.setdefault("short_scenes", (parsed.get("scenes") or [])[:6])
-    parsed.setdefault("youtube_title", f"{story.title[:72]} | Tamil")
+    parsed.setdefault("youtube_title", f"{story.title[:78]} | POV")
     parsed.setdefault("youtube_description", story.summary or story.title)
-    parsed.setdefault("tags", ["QuantumFacts", "TamilFacts", "AmazingWorldTamil", "ScienceTamil"])
-    parsed.setdefault("thumbnail_headline", story.title[:30])
+    parsed.setdefault("tags", ["QuantumFacts", "TamilFinance", "POV", "TamilStory", "MoneyLessonsTamil"])
+    parsed.setdefault("thumbnail_headline", story.title[:36])
+    parsed.setdefault("thumbnail_left_badge", "OPTION A")
+    parsed.setdefault("thumbnail_right_badge", "OPTION B")
     parsed.setdefault("short_title", f"{parsed['youtube_title'][:76]} #Shorts")
     return parsed
 
 
 def _fallback_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
-    """Energetic cold-open spoken Tamil fallback (ZERO 'Hi friends / வணக்கம் நண்பர்களே'!)."""
-    pres_style = config.get("presentation_style", "cinematic_explainer")
-    topic_words = [w for w in re.sub(r"[^a-zA-Z0-9\s]", " ", story.title).split() if len(w) > 3]
-    q1 = " ".join(topic_words[:3]) or "earth space science"
-    q2 = " ".join(topic_words[1:4]) or "modern research laboratory"
-    q3 = " ".join(topic_words[-3:]) or "ocean nature aerial"
-    q4 = "world technology future city"
-
+    """Rich POV Panam style spoken-Tamil 2D comic fallback (ZERO banned intros, full metric/rule cards!)."""
+    char_bible = (
+        "Karthik: 27-year-old South Indian Tamil man, warm brown skin, short black hair, light stubble, "
+        "wearing a neat sky-blue checkered button shirt and dark pants; Arjun: 27-year-old Tamil friend, "
+        "clean-shaven, wearing a navy polo shirt and watch."
+    )
     scenes = [
         {
             "scene_number": 1,
-            "type": "broll_video",
+            "type": "comic_scene",
             "emotion": "shocked_hook",
-            "narration": f"இது நிஜமாவே நடக்குதான்னு கேட்டா நீங்களே ஷாக் ஆயிடுவீங்க! {story.title} — உலகம் முழுக்க விஞ்ஞானிகளையே ஆச்சரியப்பட வச்ச சம்பவம் இது!",
-            "on_screen_headline": "உலகையே ஷாக் ஆக்கிய சம்பவம்!",
-            "stock_query": q1,
-            "visual_prompt": f"Dramatic cinematic moving camera shot of {story.title}, glowing atmosphere, 4k documentary",
+            "narration": (
+                "2016-ல என் கையில ₹24,000 சம்பள ஆஃபர் லெட்டர்... ஆனா அதே நாள், "
+                "என் க்ளோஸ் ஃப்ரெண்டுக்கு துபாய்ல ₹1.5 லட்சம் சம்பள ஆஃபர் கிடைச்சது!"
+            ),
+            "caption_tanglish": (
+                "2016-la en kaiyila ₹24,000 salary offer letter... aana adhe naal, "
+                "en close friend-ku Dubai-la ₹1.5 Lakh salary offer kidachadhu!"
+            ),
+            "comic_scene_prompt": (
+                f"Warm sunlit South Indian Tamil Nadu town street, {char_bible} Karthik holding a white job offer "
+                "paper with a thoughtful expression while Arjun holds a passport smiling excitedly beside a scooter, "
+                "soft warm afternoon glow"
+            ),
+            "metric_label": "STARTING SALARY GAP",
+            "metric_value": "₹24K vs ₹1.5L",
+            "rule_tag": "",
+            "rule_text": "",
+            "stock_query": "indian young men street conversation",
         },
         {
             "scene_number": 2,
-            "type": "broll_video",
-            "emotion": "curious_question",
-            "narration": "யோசிச்சு பாருங்க... பல வருஷமா யாரும் எதிர்பார்க்காத ஒரு விஷயம் இப்போ கண் முன்னாடி நடக்குது. இதுக்குப் பின்னாடி இருக்கிற காரணம் என்ன தெரியுமா?",
-            "on_screen_headline": "இது எப்படி நடந்துச்சு?",
-            "stock_query": q2,
-            "visual_prompt": f"Close-up cinematic documentary footage illustrating {q2}, moving lens, realistic lighting",
+            "type": "comic_scene",
+            "emotion": "pov_emotional",
+            "narration": (
+                "அன்னைக்கு எல்லாரும் என்னைய பார்த்து சிரிச்சாங்க... ஊருலயே ₹24,000 வாங்கிட்டு என்ன பண்ணப் போறேன்னு "
+                "கேட்டாங்க. ஆனா அமைதியா மாசம் ₹8,000 SIP-ல போட ஆரம்பிச்சேன்."
+            ),
+            "caption_tanglish": (
+                "Annaiku ellarum ennaiya paarthu sirichanga... oorulaye ₹24,000 vaangitu enna panna porenu "
+                "kettanga. Aana amaidhiya maasam ₹8,000 SIP-la poda aarambichen."
+            ),
+            "comic_scene_prompt": (
+                f"Cozy sunlit South Indian middle-class home veranda, {char_bible} Karthik sitting peacefully with "
+                "parents drinking filter coffee and writing monthly savings budget in a small notebook"
+            ),
+            "metric_label": "MONTHLY DISCIPLINED SIP",
+            "metric_value": "₹8,000 / mo",
+            "rule_tag": "RULE 1",
+            "rule_text": "Save first on salary day, spend what remains",
+            "stock_query": "indian family home coffee notebook",
         },
         {
             "scene_number": 3,
-            "type": "broll_video",
+            "type": "comic_scene",
             "emotion": "dramatic_twist",
-            "narration": f"ஆனா இங்கதான் செம ட்விஸ்ட்! {story.source} வெளியிட்ட புதிய data-வைப் பார்த்தா, இது நம்ம எதிர்காலத்தையே மொத்தமா மாத்தப் போகுதுன்னு தெரியுது!",
-            "on_screen_headline": "இங்கதான் செம ட்விஸ்ட்!",
-            "stock_query": q3,
-            "visual_prompt": f"Sweeping aerial documentary shot showing {q3}, dynamic camera motion, ultra detailed",
+            "narration": (
+                "ஆனா துபாய்ல இருந்த என் ஃப்ரெண்ட் கதை வேற... பெரிய சம்பளம் வந்தாலும் வாடகை, கார் EMI, "
+                "உறவினர்கள் எதிர்பார்ப்புன்னு மாச கடைசியில சேமிப்பு ரொம்ப கம்மியாயிடுச்சு!"
+            ),
+            "caption_tanglish": (
+                "Aana Dubai-la irundha en friend kadhai vera... periya salary vandhaalum rent, car EMI, "
+                "relatives expectation-nu maasa kadaisiyila savings romba kammiyaayiduchu!"
+            ),
+            "comic_scene_prompt": (
+                f"Dusk city skyline view from a small high-rise apartment window, {char_bible} Arjun sitting alone "
+                "on a bed looking stressed at utility bills and phone calculator, warm sunset light outside"
+            ),
+            "metric_label": "10 YEARS EARNED",
+            "metric_value": "₹1.5 Crore+",
+            "rule_tag": "THE HIDDEN TRAP",
+            "rule_text": "High income means nothing if lifestyle eats 85%",
+            "stock_query": "dubai apartment skyline night stress",
         },
         {
             "scene_number": 4,
-            "type": "broll_video",
-            "emotion": "punchy_outro",
-            "narration": "இது உங்க எதிர்பார்ப்பை மாத்திடுச்சா? உங்க கருத்தை கீழே கமெண்ட்ல தட்டி விடுங்க... இதுபோல இன்னும் செம உண்மைகளுக்கு உடனே Subscribe பண்ணுங்க!",
-            "on_screen_headline": "உங்க கருத்து என்ன?",
-            "stock_query": q4,
-            "visual_prompt": "Futuristic illuminated Earth from orbit rotating smoothly, cinematic documentary finale",
+            "type": "comic_scene",
+            "emotion": "wisdom_rule",
+            "narration": (
+                "பத்து வருஷம் கழிச்சு பார்த்தா தான் உண்மை புரிஞ்சது... எவ்வளவு சம்பாதிக்கிறோம்ங்கிறது முக்கியமில்ல, "
+                "எவ்வளவு நிம்மதியா சேமிச்சு வளர்க்கிறோம்ங்கிறது தான் வாழ்க்கையில ஜெயிக்க வைக்கும்!"
+            ),
+            "caption_tanglish": (
+                "10 varusham kazhichu paartha thaan unmai purinjadhu... evlo sambaadhikkirom-ngiradhu mukkiyam illa, "
+                "evlo nimmadhiya save panni grow panrom-ngiradhu thaan vaazhkkaiyila jeyikka vaikkum!"
+            ),
+            "comic_scene_prompt": (
+                f"Golden sunset at a quiet South Indian lakeside park bench, {char_bible} both Karthik and Arjun "
+                "talking warmly as mature 37-year-old friends sharing tea, peaceful hopeful golden lighting"
+            ),
+            "metric_label": "10 YEAR WEALTH LESSON",
+            "metric_value": "Savings > Salary",
+            "rule_tag": "GOLDEN RULE",
+            "rule_text": "Emergency fund + consistent SIP beats raw salary",
+            "stock_query": "sunset park two friends talking",
         },
     ]
     return _clean_storyboard(
         {
-            "youtube_title": f"{story.title[:68]} | நிஜமாவே ஷாக் ஆயிடுவீங்க!",
-            "youtube_description": f"{story.title}\n\n{story.summary[:400]}\n\nSource: {story.source} ({story.url})",
-            "tags": ["QuantumFacts", "TamilFacts", "AmazingWorldTamil", "ScienceTamil", "TamilExplained"],
-            "thumbnail_headline": "SHOCKING DISCOVERY!",
-            "short_title": f"{story.title[:68]} #Shorts",
+            "character_bible": char_bible,
+            "youtube_title": f"{story.title[:78]} | POV",
+            "youtube_description": f"{story.title}\n\n{story.summary[:400]}",
+            "tags": ["QuantumFacts", "TamilFinance", "POV", "TamilStory", "MoneyLessonsTamil", "SIPTamil"],
+            "thumbnail_headline": "₹24K vs ₹1.5L — யாரு ஜெயிச்சா?",
+            "thumbnail_left_badge": "₹24,000 HOMETOWN",
+            "thumbnail_right_badge": "₹1.5L DUBAI",
+            "short_title": f"{story.title[:70]} #Shorts",
             "scenes": scenes,
             "short_scenes": scenes,
         },
         story,
-        pres_style,
     )
 
 
@@ -298,7 +400,6 @@ async def generate_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[
     primary = config.get("llm_primary", "gemini")
     gemini_model = config.get("gemini_model", "gemini-3.1-flash-lite")
     groq_model = config.get("groq_model", "qwen/qwen3.8-27b")
-    pres_style = config.get("presentation_style", "cinematic_explainer")
 
     providers = (
         [("gemini", lambda: _call_gemini(prompt, gemini_model)), ("groq", lambda: _call_groq(prompt, groq_model))]
@@ -309,14 +410,14 @@ async def generate_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[
     last_err: Exception | None = None
     for name, fn in providers:
         try:
-            logger.info("Generating spoken-Tamil storyboard with free LLM provider: %s", name)
+            logger.info("Generating POV Panam 2D comic storyboard with free LLM: %s", name)
             raw = await fn()
             parsed = _extract_json_block(raw)
             if parsed.get("scenes"):
-                return _clean_storyboard(parsed, story, pres_style)
+                return _clean_storyboard(parsed, story)
         except Exception as exc:
             last_err = exc
             logger.warning("LLM provider '%s' failed: %s", name, exc)
 
-    logger.warning("All LLM providers unavailable (%s); using energetic spoken-Tamil fallback.", last_err)
+    logger.warning("All LLM providers unavailable (%s); using POV Panam spoken-Tamil fallback.", last_err)
     return _fallback_storyboard(story, config)

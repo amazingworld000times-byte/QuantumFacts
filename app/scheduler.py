@@ -46,20 +46,22 @@ def build_runtime_config(
     enabled_feeds = [f["url"] for f in settings.get("rss_feeds", []) if f.get("enabled")]
     return {
         "video_mode": video_mode,
-        "presentation_style": settings.get("presentation_style", "cinematic_explainer"),
-        "voice_modulation_style": settings.get("voice_modulation_style", "viral_tamil_explainer"),
+        "content_mode": settings.get("content_mode", "pov_life_finance"),
+        "presentation_style": settings.get("presentation_style", "pov_2d_comic"),
+        "caption_style": settings.get("caption_style", "tanglish_karaoke"),
+        "voice_modulation_style": settings.get("voice_modulation_style", "pov_deep_storyteller"),
         "language": settings.get("language", "ta"),
-        "target_long_minutes": int(settings.get("target_long_minutes", 9)),
+        "target_long_minutes": int(settings.get("target_long_minutes", 10)),
         "target_short_seconds": int(settings.get("target_short_seconds", 55)),
-        "anchor_ratio_percent": int(settings.get("anchor_ratio_percent", 20)),
-        "ai_broll_clip_count": int(settings.get("ai_broll_clip_count", 5)),
+        "anchor_ratio_percent": 0,
+        "ai_broll_clip_count": int(settings.get("ai_broll_clip_count", 2)),
         "topic_niche": settings.get("topic_niche", ""),
         "custom_topic": custom_topic,
         "blocked_keywords": settings.get("blocked_keywords", ""),
         "rss_feeds": enabled_feeds,
-        "covered_hashes": list_covered_story_hashes(limit=120),
+        "covered_hashes": list_covered_story_hashes(limit=150),
         "youtube_privacy": settings.get("youtube_privacy", "private"),
-        "youtube_category_id": str(settings.get("youtube_category_id", "28")),
+        "youtube_category_id": str(settings.get("youtube_category_id", "27")),
         "contains_synthetic_media": bool(settings.get("contains_synthetic_media", True)),
         "delete_source_after_upload": bool(settings.get("delete_source_after_upload", True)),
         "channel_display_name": settings.get("channel_display_name", "QuantumFacts"),
@@ -69,27 +71,25 @@ def build_runtime_config(
         "gemini_model": settings.get("gemini_model", "gemini-3.1-flash-lite"),
         "groq_model": settings.get("groq_model", "qwen/qwen3.8-27b"),
         "tts_provider": settings.get("tts_provider", "gemini_tts"),
-        "image_provider": settings.get("image_provider", "cloudflare_lucid"),
-        "hf_talking_head_space": settings.get("hf_talking_head_space", "fffiloni/LatentSync"),
-        "hf_talking_head_api_name": settings.get("hf_talking_head_api_name", ""),
+        "image_provider": settings.get("image_provider", "cloudflare_flux_comic"),
+        "hf_talking_head_space": "",
+        "hf_talking_head_api_name": "",
         "hf_video_space": settings.get("hf_video_space", "multimodalart/wan2-1-fast"),
         "hf_video_api_name": settings.get("hf_video_api_name", ""),
-        "hf_space_timeout_sec": int(settings.get("hf_space_timeout_sec", 150)),
-        "enable_stock_broll": bool(settings.get("enable_stock_broll", True)),
+        "hf_space_timeout_sec": int(settings.get("hf_space_timeout_sec", 140)),
+        "enable_stock_broll": bool(settings.get("enable_stock_broll", False)),
         "dry_run": bool(dry_run),
         "anchor": {
             "id": anchor["id"],
             "name": anchor["name"],
+            "gender": anchor.get("gender", "male"),
             "tts_voice": anchor["tts_voice"],
-            "gemini_voice": anchor.get("gemini_voice", "Aoede"),
-            "voice_style": anchor.get("voice_style", "Warm, engaging Tamil TV news anchor"),
+            "gemini_voice": anchor.get("gemini_voice", "Charon"),
+            "voice_style": anchor.get("voice_style", "Deep bass male Tamil storyteller"),
             "tts_rate": anchor["tts_rate"],
             "tts_pitch": anchor["tts_pitch"],
-            "portrait_prompt": anchor["portrait_prompt"],
-            "portrait_url": anchor["portrait_url"],
-            "video_preview_url": anchor.get("video_preview_url", ""),
-            "accent_color": anchor["accent_color"],
-            "greeting_tamil": anchor["greeting_tamil"],
+            "bass_boost_db": int(anchor.get("bass_boost_db", 7)),
+            "accent_color": anchor.get("accent_color", "#f5d033"),
         },
     }
 
@@ -99,16 +99,19 @@ async def dispatch_render_job(
     trigger_source: str = "manual",
     video_mode: str | None = None,
     anchor_id: str | None = None,
+    content_mode: str | None = None,
     custom_topic: str = "",
     dry_run: bool = False,
     backend_override: str | None = None,
 ) -> dict[str, Any]:
     settings = get_all_settings()
+    if content_mode:
+        settings["content_mode"] = content_mode
     chosen_mode = video_mode or settings.get("video_mode", "both")
-    chosen_anchor_id = anchor_id or settings.get("selected_anchor_id", "priya_studio")
-    anchor = get_anchor(chosen_anchor_id) or get_anchor("priya_studio")
+    chosen_anchor_id = anchor_id or settings.get("selected_anchor_id", "arjun_deep_bass")
+    anchor = get_anchor(chosen_anchor_id) or get_anchor("arjun_deep_bass")
     if not anchor:
-        raise RuntimeError(f"Anchor '{chosen_anchor_id}' not found.")
+        raise RuntimeError(f"Voice model '{chosen_anchor_id}' not found.")
 
     backend = backend_override or settings.get("execution_backend", "github_actions")
     job_id = f"job_{uuid.uuid4().hex[:10]}"

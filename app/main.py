@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -26,7 +26,7 @@ from app.auth import (
     verify_github_signature,
     verify_webhook_secret,
 )
-from app.config import ANCHOR_UPLOADS_DIR, BASE_DIR, env
+from app.config import BASE_DIR, env
 from app.database import (
     delete_anchor,
     get_all_settings,
@@ -88,10 +88,9 @@ async def lifespan(_app: FastAPI):
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="Tamil AI News Studio Dashboard", lifespan=lifespan)
+app = FastAPI(title="QuantumFacts — Tamil 2D Comic POV Studio", lifespan=lifespan)
 
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "app" / "static")), name="static")
-app.mount("/media/anchors", StaticFiles(directory=str(ANCHOR_UPLOADS_DIR)), name="anchor_media")
 templates = Jinja2Templates(directory=str(BASE_DIR / "app" / "templates"))
 
 
@@ -251,34 +250,8 @@ async def api_upsert_anchor(request: Request, _user: str = Depends(require_admin
 async def api_delete_anchor(anchor_id: str, _user: str = Depends(require_admin)):
     ok = delete_anchor(anchor_id)
     if not ok:
-        raise HTTPException(status_code=400, detail="Cannot delete built-in anchor or anchor not found.")
+        raise HTTPException(status_code=400, detail="Cannot delete built-in voice model or voice model not found.")
     return {"ok": True}
-
-
-@app.post("/api/anchors/{anchor_id}/upload-portrait")
-async def api_upload_anchor_portrait(
-    anchor_id: str,
-    file: UploadFile = File(...),
-    _user: str = Depends(require_admin),
-):
-    anchor = get_anchor(anchor_id)
-    if not anchor:
-        raise HTTPException(status_code=404, detail="Anchor not found.")
-    ext = Path(file.filename or "portrait.jpg").suffix.lower()
-    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
-        raise HTTPException(status_code=400, detail="Upload a JPG, PNG, or WEBP portrait.")
-    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", anchor_id)
-    dest = ANCHOR_UPLOADS_DIR / f"{safe_id}{ext}"
-    content = await file.read()
-    if len(content) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Image too large (max 8 MB).")
-    dest.write_bytes(content)
-
-    # Save publicly reachable URL so GitHub Actions runner can also fetch it if PUBLIC_BASE_URL is public
-    public_portrait_url = f"{env.PUBLIC_BASE_URL}/media/anchors/{dest.name}"
-    anchor["portrait_url"] = public_portrait_url
-    updated = upsert_anchor(anchor)
-    return {"ok": True, "portrait_url": public_portrait_url, "anchor": updated}
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +265,7 @@ async def api_trigger_job(request: Request, _user: str = Depends(require_admin))
         trigger_source="manual",
         video_mode=body.get("video_mode"),
         anchor_id=body.get("anchor_id"),
+        content_mode=body.get("content_mode"),
         custom_topic=str(body.get("custom_topic", "")).strip(),
         dry_run=bool(body.get("dry_run", False)),
         backend_override=body.get("backend"),

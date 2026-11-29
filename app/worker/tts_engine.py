@@ -16,43 +16,92 @@ logger = logging.getLogger("tamil_studio.tts")
 _GEMINI_TTS_DAILY_EXHAUSTED = False
 
 GEMINI_TTS_VOICES = {
-    "Puck", "Aoede", "Kore", "Leda", "Sulafat", "Zephyr", "Charon", "Fenrir",
-    "Callirrhoe", "Autonoe", "Despina", "Erinome", "Laomedeia", "Vindemiatrix",
+    # Deep Bass & Rich Male Narrators (Primary!)
+    "Charon", "Fenrir", "Orus", "Iapetus", "Alnilam", "Enceladus", "Umbriel", "Puck",
+    "Achird", "Algieba", "Algenib", "Gacrux", "Rasalgethi", "Sadaltager", "Schedar", "Zubenelgenubi",
+    # Female Narrator options (voice-only)
+    "Aoede", "Kore", "Leda", "Sulafat", "Zephyr", "Callirrhoe", "Autonoe", "Despina",
 }
 
-EMOTION_DIRECTIONS: dict[str, tuple[str, str, str]] = {
+# (Gemini expressive cue, rate offset %, pitch offset Hz relative to narrator's base pitch)
+EMOTION_DIRECTIONS: dict[str, tuple[str, int, int]] = {
+    "pov_emotional": (
+        "Deep warm South Indian male Tamil storyteller narrating a personal first-person POV life story — "
+        "heartfelt, calm weight, genuine human pauses at '...', NEVER robotic or news-anchor stiff",
+        0,
+        0,
+    ),
     "shocked_hook": (
-        "Energetic, amazed young Tamil YouTube storyteller (Margin Machi style). "
-        "Punchy surprised rising intonation on questions, lively conversational rhythm, NEVER flat or robotic",
-        "+13%",
-        "+4Hz",
+        "Deep resonant Tamil storyteller opening with a gripping cold-open contrast — "
+        "strong intriguing emphasis on numbers and turning points, natural spoken Chennai Tamil cadence",
+        2,
+        1,
     ),
     "curious_question": (
-        "Engaging curious Tamil YouTube explainer talking to a friend — warm Chennai Tamil flow, rising tone on questions",
-        "+10%",
-        "+2Hz",
+        "Relatable Tamil elder brother talking thoughtfully to a friend — warm curious inflection on questions",
+        1,
+        1,
     ),
     "dramatic_twist": (
-        "Dramatic Tamil storyteller revealing a shocking twist — lower tone with suspense, pause on ellipses, burst with excitement",
-        "+8%",
-        "-1Hz",
+        "Intense deep-bass Tamil storyteller revealing a painful or shocking reality twist — "
+        "slightly slower pace, lower serious tone, crisp pause before the punchline",
+        -2,
+        -2,
     ),
     "excited_reveal": (
-        "Enthusiastic upbeat Tamil YouTube host breaking down mind-blowing facts — animated pitch variation, smiling energy",
-        "+12%",
-        "+3Hz",
+        "Confident engaging Tamil finance & life storyteller revealing real numbers and math clearly — "
+        "dynamic emphasis on rupee figures, warm energy",
+        2,
+        1,
     ),
     "investigative_deepdive": (
-        "Smart gripping Tamil explainer — confident storytelling with natural vocal highs and lows, conversational spoken cadence",
-        "+10%",
-        "+1Hz",
+        "Smart grounded Tamil explainer breaking down real-world facts with clear natural highs and lows",
+        0,
+        0,
+    ),
+    "wisdom_rule": (
+        "Calm, authoritative, wise deep-voiced Tamil mentor sharing practical life & money rules — "
+        "steady resonant delivery with memorable pauses",
+        -1,
+        -1,
     ),
     "punchy_outro": (
-        "Friendly high-energy Tamil YouTuber wrapping up with a warm punchy call-to-action",
-        "+12%",
-        "+3Hz",
+        "Warm heartfelt Tamil storyteller wrapping up with a thought-provoking question for viewers",
+        1,
+        0,
     ),
 }
+
+
+def _parse_int_offset(val: str, default: int = 0) -> int:
+    m = re.search(r"([+-]?\d+)", str(val or ""))
+    return int(m.group(1)) if m else default
+
+
+def _format_rate(base_rate: str, delta: int) -> str:
+    val = max(-20, min(25, _parse_int_offset(base_rate, 6) + delta))
+    return f"{val:+d}%"
+
+
+def _format_pitch(base_pitch: str, delta: int) -> str:
+    val = max(-18, min(10, _parse_int_offset(base_pitch, -8) + delta))
+    return f"{val:+d}Hz"
+
+
+def _build_mastering_filter(bass_boost_db: int = 7, speed_tempo: float = 1.0) -> str:
+    db = max(0, min(12, int(bass_boost_db)))
+    parts: list[str] = []
+    if abs(speed_tempo - 1.0) > 0.005:
+        parts.append(f"atempo={speed_tempo:.2f}")
+    # Keep sub-bass fundamentals down to 55Hz for deep male voice warmth!
+    parts.append("highpass=f=55" if db >= 4 else "highpass=f=80")
+    if db > 0:
+        parts.append(f"equalizer=f=110:width_type=o:width=1.6:g={db}")
+        parts.append(f"equalizer=f=240:width_type=o:width=1.4:g={max(1, db // 3)}")
+    parts.append("equalizer=f=3200:width_type=o:width=1.4:g=2")
+    parts.append("acompressor=threshold=-16dB:ratio=3:attack=8:release=110")
+    parts.append("loudnorm=I=-15:TP=-1.5:LRA=8")
+    return ",".join(parts)
 
 
 def probe_media_duration(media_path: Path) -> float:
@@ -79,11 +128,13 @@ def probe_media_duration(media_path: Path) -> float:
 async def _synthesize_gemini_tts(
     text: str,
     out_mp3: Path,
-    voice_name: str = "Aoede",
-    emotion: str = "excited_reveal",
-    modulation_style: str = "viral_tamil_explainer",
+    voice_name: str = "Charon",
+    emotion: str = "pov_emotional",
+    modulation_style: str = "pov_deep_storyteller",
+    voice_style: str = "",
+    bass_boost_db: int = 7,
 ) -> None:
-    """100% Free Expressive Modulated Tamil Voice via Gemini 2.5 Flash Preview TTS."""
+    """100% Free Expressive Deep-Bass Tamil Voice via Gemini 2.5 Flash Preview TTS."""
     global _GEMINI_TTS_DAILY_EXHAUSTED
     if _GEMINI_TTS_DAILY_EXHAUSTED:
         raise RuntimeError("Gemini TTS daily free quota already reached")
@@ -91,12 +142,15 @@ async def _synthesize_gemini_tts(
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
 
-    chosen_voice = voice_name if voice_name in GEMINI_TTS_VOICES else "Aoede"
-    cue, _, _ = EMOTION_DIRECTIONS.get(emotion, EMOTION_DIRECTIONS["excited_reveal"])
+    chosen_voice = voice_name if voice_name in GEMINI_TTS_VOICES else "Charon"
+    cue, _, _ = EMOTION_DIRECTIONS.get(emotion, EMOTION_DIRECTIONS["pov_emotional"])
+    persona_dir = f"{voice_style}. " if voice_style else ""
     if modulation_style == "suspense_documentary":
-        cue = f"Deep cinematic Tamil documentary narrator with dramatic pauses and rich vocal modulation. {cue}"
-    elif modulation_style == "news_briefing":
-        cue = f"Crisp energetic prime-time Tamil TV host with dynamic inflection. {cue}"
+        persona_dir += "Ultra-deep hypnotic cinematic Tamil documentary narrator with dramatic pauses. "
+    elif modulation_style == "viral_tamil_explainer":
+        persona_dir += "Punchy engaging Tamil YouTube storyteller (Margin Machi rhythm) with crisp emphasis on numbers. "
+    else:
+        persona_dir += "Warm, resonant deep-bass South Indian male POV storyteller (POV Panam style). "
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
     payload = {
@@ -105,9 +159,9 @@ async def _synthesize_gemini_tts(
                 "parts": [
                     {
                         "text": (
-                            f"[Voice direction: {cue}. Read ONLY the exact Tamil script below with natural human emotion, "
-                            f"conversational pauses at '...' and paragraph breaks, and expressive pitch modulation. "
-                            f"Do not add extra words]:\n\n{text}"
+                            f"[Voice direction: {persona_dir}{cue}. Read ONLY the exact Tamil script below with "
+                            f"rich deep human voice, natural conversational pauses at '...' and paragraph breaks, "
+                            f"and genuine emotional modulation. Do not add extra words]:\n\n{text}"
                         )
                     }
                 ]
@@ -121,6 +175,7 @@ async def _synthesize_gemini_tts(
         },
     }
 
+    af_chain = _build_mastering_filter(bass_boost_db=bass_boost_db, speed_tempo=1.03)
     last_err: Exception | None = None
     async with httpx.AsyncClient(timeout=95.0) as client:
         for attempt in range(3):
@@ -137,12 +192,7 @@ async def _synthesize_gemini_tts(
                             [
                                 "ffmpeg", "-y",
                                 "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(tmp_pcm),
-                                "-af",
-                                "atempo=1.06,"
-                                "highpass=f=85,"
-                                "equalizer=f=3200:width_type=o:width=1.4:g=3,"
-                                "acompressor=threshold=-16dB:ratio=3:attack=8:release=100,"
-                                "loudnorm=I=-15:TP=-1.5:LRA=8",
+                                "-af", af_chain,
                                 "-ar", "48000", "-ac", "2", "-b:a", "160k",
                                 str(out_mp3),
                             ],
@@ -158,7 +208,6 @@ async def _synthesize_gemini_tts(
                     if "perday" in low or "daily" in low or "limit: 0" in low:
                         _GEMINI_TTS_DAILY_EXHAUSTED = True
                         raise RuntimeError("Gemini TTS daily free quota exhausted")
-                    # Transient per-minute limit (3 RPM) — wait cleanly and retry!
                     last_err = RuntimeError(f"Gemini TTS 429 RPM limit: {resp.text[:160]}")
                     await asyncio.sleep(22.0)
                     continue
@@ -177,7 +226,6 @@ async def _synthesize_gemini_tts(
 
 
 def _detect_silence_midpoints(audio_path: Path) -> list[float]:
-    """Find natural breath/pause midpoints in batched audio so scene cuts land cleanly between sentences."""
     proc = subprocess.run(
         [
             "ffmpeg", "-i", str(audio_path),
@@ -198,7 +246,6 @@ def _detect_silence_midpoints(audio_path: Path) -> list[float]:
 
 
 def _split_batched_audio(batch_mp3: Path, texts: list[str], out_paths: list[Path]) -> list[float]:
-    """Split one continuous Gemini Expressive TTS batch cleanly across scenes at natural breath pauses."""
     total_dur = probe_media_duration(batch_mp3)
     if len(texts) == 1:
         batch_mp3.replace(out_paths[0])
@@ -208,13 +255,11 @@ def _split_batched_audio(batch_mp3: Path, texts: list[str], out_paths: list[Path
     total_chars = float(sum(char_weights))
     silences = _detect_silence_midpoints(batch_mp3)
 
-    # Pick cut points closest to proportional character positions using real detected pauses
     cut_points = [0.0]
     cum = 0.0
     for w in char_weights[:-1]:
         cum += w
         target_t = total_dur * (cum / total_chars)
-        # Snap to nearest real silence within +/- 2.5 seconds so we never chop a word!
         valid = [s for s in silences if cut_points[-1] + 1.2 < s < total_dur - 1.0 and abs(s - target_t) <= 2.8]
         chosen = min(valid, key=lambda s: abs(s - target_t)) if valid else target_t
         chosen = max(cut_points[-1] + 1.0, min(total_dur - 0.8, chosen))
@@ -241,17 +286,23 @@ def _split_batched_audio(batch_mp3: Path, texts: list[str], out_paths: list[Path
     return durations
 
 
-async def _synthesize_edge_tts(text: str, out_mp3: Path, voice: str, rate: str, pitch: str) -> None:
+async def _synthesize_edge_tts(
+    text: str,
+    out_mp3: Path,
+    voice: str,
+    rate: str,
+    pitch: str,
+    bass_boost_db: int = 7,
+) -> None:
     raw_mp3 = out_mp3.with_suffix(".raw.mp3")
     communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
     await communicate.save(str(raw_mp3))
+    af_chain = _build_mastering_filter(bass_boost_db=bass_boost_db, speed_tempo=1.0)
     try:
         subprocess.run(
             [
                 "ffmpeg", "-y", "-i", str(raw_mp3),
-                "-af",
-                "highpass=f=85,equalizer=f=3200:width_type=o:width=1.4:g=3,"
-                "acompressor=threshold=-16dB:ratio=3:attack=8:release=100,loudnorm=I=-15:TP=-1.5:LRA=8",
+                "-af", af_chain,
                 "-ar", "48000", "-ac", "2", "-b:a", "160k",
                 str(out_mp3),
             ],
@@ -280,30 +331,31 @@ async def synthesize_scenes_audio_consistent(
     out_paths: list[Path],
     *,
     provider: str = "gemini_tts",
-    voice: str = "ta-IN-PallaviNeural",
-    gemini_voice: str = "Aoede",
-    voice_modulation_style: str = "viral_tamil_explainer",
-    rate: str = "+10%",
-    pitch: str = "+2Hz",
+    voice: str = "ta-IN-ValluvarNeural",
+    gemini_voice: str = "Charon",
+    voice_modulation_style: str = "pov_deep_storyteller",
+    voice_style: str = "",
+    rate: str = "+6%",
+    pitch: str = "-8Hz",
+    bass_boost_db: int = 7,
     batch_size: int = 5,
 ) -> list[float]:
     """
-    Synthesizes ALL scenes with ONE SINGLE CONSISTENT VOICE from start to finish!
-    - Batches 4-6 scenes into a single Gemini Expressive TTS call (only 1 call for Shorts, 3-4 calls for 18-scene Long!)
-    - Spaces batches gently to stay safely under Gemini Free Tier's 3 RPM cap (never switches speaker mid-video!)
-    - If Gemini TTS daily free quota is exhausted, uses modulated edge-tts consistently across ALL scenes.
+    Synthesizes ALL scenes with ONE SINGLE CONSISTENT DEEP-BASS VOICE from start to finish!
+    - Batches 4-6 scenes into one Gemini Expressive TTS call (respects 3 RPM cap cleanly!)
+    - Applies warm sub-bass studio EQ (110Hz + 240Hz) so the male narrator sounds cinema-grade.
+    - Falls back consistently across all scenes to deep-pitched edge-tts (ta-IN-ValluvarNeural) + sub-bass EQ.
     """
     for p in out_paths:
         p.parent.mkdir(parents=True, exist_ok=True)
 
-    # 1. Try Batched Gemini Expressive TTS first (1-4 API calls total instead of 18!)
+    # 1. Try Batched Gemini Expressive Deep Bass TTS
     if provider == "gemini_tts" and os.getenv("GEMINI_API_KEY", "").strip() and not _GEMINI_TTS_DAILY_EXHAUSTED:
         try:
             all_durs: list[float] = []
             num_batches = (len(scenes) + batch_size - 1) // batch_size
             for b_idx in range(num_batches):
                 if b_idx > 0:
-                    # Respect Gemini Free Tier 3 RPM cleanly so batch #4 NEVER hits 429!
                     await asyncio.sleep(21.0)
                 start = b_idx * batch_size
                 end = min(len(scenes), start + batch_size)
@@ -312,33 +364,47 @@ async def synthesize_scenes_audio_consistent(
                 texts = [" ".join(str(s.get("narration", "")).split()).strip() for s in sub_scenes]
                 combined = "\n\n...\n\n".join(texts)
                 batch_mp3 = sub_paths[0].with_name(f"batch_{b_idx:02d}_{sub_paths[0].name}")
-                dominant_emo = sub_scenes[0].get("emotion", "excited_reveal")
+                dominant_emo = sub_scenes[0].get("emotion", "pov_emotional")
                 await _synthesize_gemini_tts(
                     combined,
                     batch_mp3,
-                    voice_name=gemini_voice or "Aoede",
+                    voice_name=gemini_voice or "Charon",
                     emotion=dominant_emo,
                     modulation_style=voice_modulation_style,
+                    voice_style=voice_style,
+                    bass_boost_db=bass_boost_db,
                 )
                 durs = _split_batched_audio(batch_mp3, texts, sub_paths)
                 all_durs.extend(durs)
-            logger.info("Synthesized all %d scenes with 1 consistent Gemini Expressive TTS voice (%d API call(s))!", len(scenes), num_batches)
+            logger.info(
+                "Synthesized all %d scenes with consistent Gemini Deep-Bass TTS (%s, +%ddB bass, %d call(s))!",
+                len(scenes), gemini_voice, bass_boost_db, num_batches,
+            )
             return all_durs
         except Exception as exc:
-            logger.warning("Batched Gemini TTS unavailable (%s); using consistent modulated edge-tts across ALL scenes so voice never changes mid-video.", exc)
+            logger.warning(
+                "Batched Gemini TTS unavailable (%s); using consistent deep-bass edge-tts (%s, pitch=%s, +%ddB) across ALL scenes.",
+                exc, voice, pitch, bass_boost_db,
+            )
 
-    # 2. Consistent Modulated edge-tts fallback across ALL scenes (zero mid-video voice switch!)
+    # 2. Consistent Deep-Bass edge-tts across ALL scenes (never switches speaker mid-video!)
     durs: list[float] = []
-    edge_voice = voice if "-" in voice else "ta-IN-PallaviNeural"
+    edge_voice = voice if "-" in voice else "ta-IN-ValluvarNeural"
     for sc, out_mp3 in zip(scenes, out_paths):
         clean_text = " ".join(str(sc.get("narration", "")).split()).strip()
         if not clean_text:
             _generate_silent_fallback(out_mp3, 2.0)
             durs.append(2.0)
             continue
-        _, emo_rate, emo_pitch = EMOTION_DIRECTIONS.get(sc.get("emotion", "excited_reveal"), EMOTION_DIRECTIONS["excited_reveal"])
+        _, rate_delta, pitch_delta = EMOTION_DIRECTIONS.get(
+            sc.get("emotion", "pov_emotional"), EMOTION_DIRECTIONS["pov_emotional"]
+        )
+        scene_rate = _format_rate(rate, rate_delta)
+        scene_pitch = _format_pitch(pitch, pitch_delta)
         try:
-            await _synthesize_edge_tts(clean_text, out_mp3, edge_voice, emo_rate or rate, emo_pitch or pitch)
+            await _synthesize_edge_tts(
+                clean_text, out_mp3, edge_voice, scene_rate, scene_pitch, bass_boost_db=bass_boost_db
+            )
             durs.append(probe_media_duration(out_mp3))
         except Exception as exc:
             logger.warning("edge-tts failed (%s), timed silent fallback.", exc)
@@ -353,12 +419,14 @@ async def synthesize_scene_audio(
     out_mp3: Path,
     *,
     provider: str = "gemini_tts",
-    voice: str = "ta-IN-PallaviNeural",
-    gemini_voice: str = "Aoede",
-    emotion: str = "excited_reveal",
-    voice_modulation_style: str = "viral_tamil_explainer",
-    rate: str = "+10%",
-    pitch: str = "+2Hz",
+    voice: str = "ta-IN-ValluvarNeural",
+    gemini_voice: str = "Charon",
+    emotion: str = "pov_emotional",
+    voice_modulation_style: str = "pov_deep_storyteller",
+    voice_style: str = "",
+    rate: str = "+6%",
+    pitch: str = "-8Hz",
+    bass_boost_db: int = 7,
 ) -> float:
     durs = await synthesize_scenes_audio_consistent(
         [{"narration": text, "emotion": emotion}],
@@ -367,8 +435,10 @@ async def synthesize_scene_audio(
         voice=voice,
         gemini_voice=gemini_voice,
         voice_modulation_style=voice_modulation_style,
+        voice_style=voice_style,
         rate=rate,
         pitch=pitch,
+        bass_boost_db=bass_boost_db,
         batch_size=1,
     )
     return durs[0]

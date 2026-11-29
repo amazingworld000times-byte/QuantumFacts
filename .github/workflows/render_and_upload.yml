@@ -12,9 +12,9 @@ on:
         required: false
         default: "both"
       anchor_id:
-        description: "Anchor persona ID"
+        description: "Voice model ID (voice only — zero anchor image)"
         required: false
-        default: "priya_studio"
+        default: "arjun_deep_bass"
       dry_run:
         description: "Dry run without YouTube upload (true | false)"
         required: false
@@ -46,12 +46,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-noto-core fonts-noto-extra libraqm0 libharfbuzz0b libfribidi0
 
-      - name: Cache Wav2Lip-GAN & YuNet ONNX Models (~145 MB)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/quantumfacts
-          key: quantumfacts-onnx-models-v1
-
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -71,6 +65,8 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+          AI_HORDE_API_KEY: ${{ secrets.AI_HORDE_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
@@ -93,7 +89,7 @@ jobs:
           cfg["dry_run"] = os.environ.get("INPUT_DRY_RUN", "false").lower() == "true"
           cfg["custom_topic"] = os.environ.get("INPUT_CUSTOM_TOPIC", "")
           cfg["rss_feeds"] = [f["url"] for f in DEFAULT_SETTINGS["rss_feeds"] if f["enabled"]]
-          anchor_id = os.environ.get("INPUT_ANCHOR_ID") or "priya_studio"
+          anchor_id = os.environ.get("INPUT_ANCHOR_ID") or "arjun_deep_bass"
           anchor = next((a for a in DEFAULT_ANCHORS if a["id"] == anchor_id), DEFAULT_ANCHORS[0])
           cfg["anchor"] = anchor
           with open("/tmp/job_config.json", "w", encoding="utf-8") as f:
