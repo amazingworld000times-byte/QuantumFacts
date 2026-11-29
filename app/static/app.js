@@ -174,9 +174,10 @@ function renderOverview() {
 let ACTIVE_AUDIO = null;
 let ACTIVE_BTN = null;
 function playVoiceSample(url, btnEl) {
-  const sameBtn = ACTIVE_BTN === btnEl && ACTIVE_AUDIO && !ACTIVE_AUDIO.paused;
+  const sameBtn = ACTIVE_BTN === btnEl && ACTIVE_AUDIO !== null;
   if (ACTIVE_AUDIO) {
     ACTIVE_AUDIO.pause();
+    ACTIVE_AUDIO.currentTime = 0;
     ACTIVE_AUDIO = null;
     if (ACTIVE_BTN) ACTIVE_BTN.textContent = "🔊 Play Tamil Voice Sample";
     ACTIVE_BTN = null;
