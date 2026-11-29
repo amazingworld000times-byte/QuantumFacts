@@ -91,16 +91,18 @@ def test_worker_dry_run_both_and_cleanup():
     job_id = "job_smoke_test_001"
     cfg = dict(DEFAULT_SETTINGS)
     cfg["video_mode"] = "short"
+    cfg["presentation_style"] = "cinematic_explainer"
+    cfg["voice_modulation_style"] = "viral_tamil_explainer"
     cfg["dry_run"] = True
     cfg["delete_source_after_upload"] = True
-    cfg["custom_topic"] = "ISRO Announces New Reusable Space Rocket Breakthrough"
-    cfg["image_provider"] = "stock_only"
-    cfg["tts_provider"] = "edge_tts"
-    cfg["ai_broll_clip_count"] = 0
-    cfg["enable_stock_broll"] = False
+    cfg["custom_topic"] = "Facing extinction, the world's largest sea turtle is making a surprising move"
+    cfg["image_provider"] = "cloudflare_lucid"
+    cfg["tts_provider"] = "gemini_tts"
+    cfg["ai_broll_clip_count"] = 0  # ZeroGPU tested separately; verify unlimited Wikimedia/NASA moving videos!
+    cfg["enable_stock_broll"] = True
     cfg["rss_feeds"] = []
     cfg["anchor"] = DEFAULT_ANCHORS[0]
-    cfg["target_short_seconds"] = 8
+    cfg["target_short_seconds"] = 22
 
     res = asyncio.run(run_pipeline(job_id, cfg, local_db=True))
     assert res["status"] == "completed", f"Worker failed: {res}"

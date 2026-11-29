@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import wave
 from pathlib import Path
+
+import numpy as np
 
 from app.worker.graphics import render_broadcast_overlay_png
 
@@ -15,21 +18,75 @@ def _run_ffmpeg(cmd: list[str], timeout: int = 360) -> None:
         raise RuntimeError(f"FFmpeg failed:\nCMD: {' '.join(cmd)}\nERR: {proc.stderr[-800:]}")
 
 
+def generate_youtube_beat_wav(out_wav: Path, duration_sec: float, bpm: float = 108.0) -> Path:
+    """
+    Synthesize a crisp, rhythmic, non-intrusive YouTube investigative explainer beat
+    (soft punchy kick pulse + rhythmic bassline + warm atmospheric marimba pluck — Margin Machi vibe!).
+    """
+    sr = 48000
+    dur = max(4.0, float(duration_sec) + 1.0)
+    n_samples = int(sr * dur)
+    t = np.linspace(0.0, dur, n_samples, endpoint=False, dtype=np.float32)
+
+    beat_dur = 60.0 / bpm
+    step_dur = beat_dur / 2.0  # eighth-note groove
+    step_idx = np.floor(t / step_dur).astype(np.int32)
+    step_t = t - step_idx * step_dur
+
+    # 1. Soft muted kick on beats 0, 3, 4 (syncopated modern YouTube explainer groove)
+    kick_mask = np.isin(step_idx % 8, [0, 3, 4]).astype(np.float32)
+    kick_env = np.exp(-step_t * 22.0) * kick_mask
+    kick_freq = 48.0 + 90.0 * np.exp(-step_t * 35.0)
+    kick = 0.24 * kick_env * np.sin(2.0 * np.pi * kick_freq * step_t)
+
+    # 2. Subtle crisp hi-hat tick on off-beats
+    rng = np.random.default_rng(42)
+    hat_noise = rng.standard_normal(n_samples).astype(np.float32)
+    hat_mask = ((step_idx % 2) == 1).astype(np.float32)
+    hat_env = np.exp(-step_t * 65.0) * hat_mask
+    hat = 0.035 * hat_env * hat_noise
+
+    # 3. Warm investigative plucked bass / synth progression (Am -> F -> C -> G, 2 bars per chord)
+    bar_idx = (step_idx // 8) % 4
+    chord_roots = np.array([110.0, 87.31, 130.81, 98.0], dtype=np.float32)  # A2, F2, C3, G2
+    root_f = chord_roots[bar_idx]
+    bass_mask = np.isin(step_idx % 8, [0, 2, 3, 6]).astype(np.float32)
+    bass_env = np.exp(-step_t * 8.5) * bass_mask
+    bass = 0.16 * bass_env * (np.sin(2.0 * np.pi * root_f * t) + 0.35 * np.sin(4.0 * np.pi * root_f * t))
+
+    # 4. Gentle high marimba curiosity pulse on 8th notes
+    arp_mult = np.array([2.0, 2.5, 3.0, 2.5, 2.0, 3.0, 4.0, 3.0], dtype=np.float32)
+    arp_f = root_f * arp_mult[step_idx % 8] * 2.0
+    arp_env = np.exp(-step_t * 14.0)
+    arp = 0.055 * arp_env * np.sin(2.0 * np.pi * arp_f * t)
+
+    mix = np.tanh((kick + hat + bass + arp) * 0.9) * 0.45
+    # Smooth fade-in and fade-out
+    fade_n = min(int(sr * 1.2), n_samples // 4)
+    mix[:fade_n] *= np.linspace(0.0, 1.0, fade_n, dtype=np.float32)
+    mix[-fade_n:] *= np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
+
+    pcm16 = np.clip(mix * 32767.0, -32767, 32767).astype(np.int16)
+    stereo = np.repeat(pcm16[:, None], 2, axis=1)
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(stereo.tobytes())
+    return out_wav
+
+
 def _ken_burns_expr(motion_style: int, frames: int, width: int, height: int, fps: int) -> str:
-    """Alternating smooth cinematic camera motion so scenes feel like a real documentary."""
     style = motion_style % 4
     f_max = max(1, frames - 1)
     if style == 0:
-        # Smooth slow zoom-in centered
-        return f"zoompan=z='1.0+0.10*on/{f_max}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
+        return f"zoompan=z='1.0+0.14*on/{f_max}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
     if style == 1:
-        # Smooth slow zoom-out centered
-        return f"zoompan=z='1.12-0.10*on/{f_max}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
+        return f"zoompan=z='1.16-0.14*on/{f_max}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
     if style == 2:
-        # Slow cinematic pan left-to-right
-        return f"zoompan=z='1.10':x='(iw-iw/zoom)*on/{f_max}':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
-    # Slow cinematic pan right-to-left
-    return f"zoompan=z='1.10':x='(iw-iw/zoom)*(1-on/{f_max})':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
+        return f"zoompan=z='1.14':x='(iw-iw/zoom)*on/{f_max}':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
+    return f"zoompan=z='1.14':x='(iw-iw/zoom)*(1-on/{f_max})':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
 
 
 def build_image_scene_clip(
@@ -46,32 +103,15 @@ def build_image_scene_clip(
     add_waveform: bool = False,
     accent_color: str = "#9333ea",
 ) -> Path:
-    """Animate a photorealistic still image with multi-direction Ken Burns + broadcast overlay + exact TTS audio."""
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     frames = max(fps, int(round(duration * fps)))
-    hex_wave = (accent_color or "#9333ea").lstrip("#")
-
-    scale_w, scale_h = int(width * 1.18), int(height * 1.18)
+    scale_w, scale_h = int(width * 1.22), int(height * 1.22)
     kb = _ken_burns_expr(motion_style, frames, width, height, fps)
-    zoom_filter = (
+    filter_complex = (
         f"[0:v]scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
         f"crop={scale_w}:{scale_h},{kb},format=rgba[bg];"
+        f"[bg][2:v]overlay=0:0,format=yuv420p[vout]"
     )
-
-    if add_waveform:
-        wave_w = int(width * 0.26)
-        wave_h = int(height * 0.055)
-        wave_x = width - wave_w - int(width * 0.045)
-        wave_y = height - int(height * 0.23)
-        filter_complex = (
-            f"{zoom_filter}"
-            f"[1:a]showwaves=s={wave_w}x{wave_h}:mode=cline:colors=0x{hex_wave}@0.85:rate={fps},format=rgba[wv];"
-            f"[bg][wv]overlay={wave_x}:{wave_y}[bgw];"
-            f"[bgw][2:v]overlay=0:0,format=yuv420p[vout]"
-        )
-    else:
-        filter_complex = f"{zoom_filter}[bg][2:v]overlay=0:0,format=yuv420p[vout]"
-
     cmd = [
         "ffmpeg", "-y",
         "-loop", "1", "-t", f"{duration:.3f}", "-i", str(image_path),
@@ -80,7 +120,7 @@ def build_image_scene_clip(
         "-filter_complex", filter_complex,
         "-map", "[vout]",
         "-map", "1:a",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
         "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k",
         "-t", f"{duration:.3f}",
         "-movflags", "+faststart",
@@ -103,16 +143,11 @@ def build_video_scene_clip(
     pip_image_path: Path | None = None,
     accent_color: str = "#9333ea",
 ) -> Path:
-    """
-    Normalize a video clip (lip-synced AI Tamil anchor or Wan 2.2 / stock B-roll),
-    optionally composite a sleek TV-Newsroom Side Monitor Picture-in-Picture (PiP) graphic,
-    and apply broadcast lower-third overlay.
-    """
+    """Full-screen HD moving video clip (16:9 or 9:16) with crisp overlay and exact voiceover sync."""
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     hex_border = (accent_color or "#9333ea").lstrip("#")
 
-    if pip_image_path and pip_image_path.exists():
-        # TV Newsroom Side Monitor inset on the upper-left behind/beside the anchor!
+    if pip_image_path and pip_image_path.exists() and width > height:
         pip_w, pip_h = int(width * 0.27), int(height * 0.27)
         pip_x, pip_y = int(width * 0.038), int(height * 0.145)
         filter_complex = (
@@ -132,7 +167,7 @@ def build_video_scene_clip(
             "-filter_complex", filter_complex,
             "-map", "[vout]",
             "-map", "1:a",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k",
             "-t", f"{duration:.3f}",
             "-movflags", "+faststart",
@@ -152,7 +187,7 @@ def build_video_scene_clip(
             "-filter_complex", filter_complex,
             "-map", "[vout]",
             "-map", "1:a",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k",
             "-t", f"{duration:.3f}",
             "-movflags", "+faststart",
@@ -170,7 +205,7 @@ def concatenate_clips(
     srt_path: Path | None = None,
     add_ambient_pad: bool = True,
 ) -> Path:
-    """Concatenate normalized clips into one final broadcast MP4 with subtle warm studio music bed."""
+    """Concatenate normalized clips and mix crisp rhythmic YouTube investigative beat underneath narration."""
     if not clip_paths:
         raise ValueError("No scene clips provided to concatenate.")
 
@@ -190,24 +225,28 @@ def concatenate_clips(
     )
 
     if add_ambient_pad:
-        # Subtle warm newsroom chord pad (-26 dB) ducked gently beneath crisp broadcast voiceover
-        cmd = [
-            "ffmpeg", "-y",
-            "-i", str(raw_concat),
-            "-f", "lavfi", "-i", "sine=frequency=110:sample_rate=48000",
-            "-f", "lavfi", "-i", "sine=frequency=164.81:sample_rate=48000",
-            "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=48000",
-            "-filter_complex",
-            "[1:a][2:a][3:a]amix=inputs=3:normalize=0,lowpass=f=280,volume=0.015,atempo=1.0[pad];"
-            "[0:a][pad]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:TP=-1.5:LRA=9[aout]",
-            "-map", "0:v",
-            "-map", "[aout]",
-            "-c:v", "copy",
-            "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
-            "-movflags", "+faststart",
-            str(out_mp4),
-        ]
-        _run_ffmpeg(cmd)
+        from app.worker.tts_engine import probe_media_duration
+
+        total_dur = probe_media_duration(raw_concat)
+        bgm_wav = generate_youtube_beat_wav(out_mp4.parent / f"{out_mp4.stem}_beat.wav", total_dur)
+        try:
+            cmd = [
+                "ffmpeg", "-y",
+                "-i", str(raw_concat),
+                "-i", str(bgm_wav),
+                "-filter_complex",
+                "[1:a]volume=0.14[bgm];"
+                "[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-15:TP=-1.5:LRA=8[aout]",
+                "-map", "0:v",
+                "-map", "[aout]",
+                "-c:v", "copy",
+                "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
+                "-movflags", "+faststart",
+                str(out_mp4),
+            ]
+            _run_ffmpeg(cmd)
+        finally:
+            bgm_wav.unlink(missing_ok=True)
     else:
         raw_concat.replace(out_mp4)
 
@@ -228,62 +267,4 @@ def concatenate_clips(
         except Exception as exc:
             logger.debug("Soft SRT mux skipped: %s", exc)
 
-    return out_mp4
-
-
-def build_vertical_short_split_clip(
-    *,
-    top_visual_path: Path,
-    top_is_video: bool,
-    anchor_visual_path: Path,
-    anchor_is_video: bool,
-    audio_path: Path,
-    out_mp4: Path,
-    duration: float,
-    headline: str,
-    channel_name: str,
-    anchor_name: str,
-    accent_color: str,
-    work_dir: Path,
-) -> Path:
-    """Build a 1080x1920 vertical YouTube Short segment: Top = Cinematic B-Roll/Graphic, Bottom = Lip-Synced Tamil Anchor."""
-    width, height = 1080, 1920
-    half_h = height // 2
-    overlay_png = render_broadcast_overlay_png(
-        work_dir / f"{out_mp4.stem}_voverlay.png",
-        width=width,
-        height=height,
-        headline=headline,
-        channel_name=channel_name,
-        badge_text="QUANTUMFACTS • SHORTS",
-        accent_color=accent_color,
-        anchor_label=anchor_name,
-    )
-
-    top_in = ["-stream_loop", "-1", "-i", str(top_visual_path)] if top_is_video else ["-loop", "1", "-t", f"{duration:.3f}", "-i", str(top_visual_path)]
-    bot_in = ["-stream_loop", "-1", "-i", str(anchor_visual_path)] if anchor_is_video else ["-loop", "1", "-t", f"{duration:.3f}", "-i", str(anchor_visual_path)]
-
-    filter_complex = (
-        f"[0:v]scale={width}:{half_h}:force_original_aspect_ratio=increase,crop={width}:{half_h},fps=30[top];"
-        f"[1:v]scale={width}:{half_h}:force_original_aspect_ratio=increase,crop={width}:{half_h},fps=30[bot];"
-        f"[top][bot]vstack=inputs=2,format=rgba[stacked];"
-        f"[stacked][3:v]overlay=0:0,format=yuv420p[vout]"
-    )
-
-    cmd = [
-        "ffmpeg", "-y",
-        *top_in,
-        *bot_in,
-        "-i", str(audio_path),
-        "-loop", "1", "-t", f"{duration:.3f}", "-i", str(overlay_png),
-        "-filter_complex", filter_complex,
-        "-map", "[vout]",
-        "-map", "2:a",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
-        "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k",
-        "-t", f"{duration:.3f}",
-        "-movflags", "+faststart",
-        str(out_mp4),
-    ]
-    _run_ffmpeg(cmd)
     return out_mp4

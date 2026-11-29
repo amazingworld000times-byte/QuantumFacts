@@ -166,11 +166,12 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Gemini Expressive Voice (Primary Free)</label>
             <select id="edit-anchor-gemini-voice" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="Aoede">Aoede (Warm Charismatic Tamil News Anchor)</option>
-              <option value="Kore">Kore (Crisp Prime-Time Breaking News Anchor)</option>
-              <option value="Leda">Leda (Energetic Tech & Science Presenter)</option>
-              <option value="Sulafat">Sulafat (Calm Deep Documentary Storyteller)</option>
-              <option value="Zephyr">Zephyr (Bright Friendly Explainer)</option>
+              <option value="Puck">Puck (Energetic Viral YouTuber — Margin Machi Vibe!)</option>
+              <option value="Aoede">Aoede (Warm Expressive Tamil Storyteller)</option>
+              <option value="Zephyr">Zephyr (Bright Lively Explainer)</option>
+              <option value="Kore">Kore (Crisp High-Energy Host)</option>
+              <option value="Leda">Leda (Smart Tech & Science Presenter)</option>
+              <option value="Sulafat">Sulafat (Calm Deep Documentary Narrator)</option>
             </select>
           </div>
           <div>
@@ -293,18 +294,37 @@
           </div>
         </div>
 
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Visual Presentation Style</label>
+            <select id="set-presentation-style" class="w-full rounded-xl px-3 py-2 text-sm">
+              <option value="cinematic_explainer">100% Full-Screen Moving Videos (Margin Machi Style — Recommended!)</option>
+              <option value="hd_anchor_hook">HD AI Anchor Hook Only + Full-Screen Moving Videos</option>
+              <option value="hd_anchor_mixed">HD AI Anchor Intro/Outro + Moving Videos</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Voice Modulation & Speaking Style</label>
+            <select id="set-voice-modulation" class="w-full rounded-xl px-3 py-2 text-sm">
+              <option value="viral_tamil_explainer">Margin Machi / Viral Spoken Tamil (Energetic, No "Hi Friends"!)</option>
+              <option value="suspense_documentary">Suspenseful Cinematic Documentary</option>
+              <option value="news_briefing">Crisp High-Energy News Briefing</option>
+            </select>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Target Long-Form Minutes (<span id="lbl-long-min">9</span> min — 8+ unlocks mid-roll ads)</label>
             <input id="set-long-min" type="range" min="5" max="15" value="9" class="w-full" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">AI Anchor Screen Ratio (<span id="lbl-anchor-ratio">20</span>% — saves HF ZeroGPU quota)</label>
+            <label class="block text-xs text-slate-400 mb-1">AI Anchor Screen Ratio (<span id="lbl-anchor-ratio">20</span>% — if anchor enabled)</label>
             <input id="set-anchor-ratio" type="range" min="10" max="40" step="5" value="20" class="w-full" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Free HF AI Short B-Roll Clips (<span id="lbl-broll-count">3</span> clips)</label>
-            <input id="set-broll-count" type="range" min="0" max="8" value="3" class="w-full" />
+            <label class="block text-xs text-slate-400 mb-1">Free HF AI Moving Video Clips (<span id="lbl-broll-count">5</span> clips + unlimited real Wikimedia/NASA HD videos)</label>
+            <input id="set-broll-count" type="range" min="0" max="8" value="5" class="w-full" />
           </div>
         </div>
 

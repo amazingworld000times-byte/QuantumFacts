@@ -192,6 +192,8 @@ function renderSettingsForms() {
   document.getElementById("set-schedule-cron").value = s.schedule_cron || "0 18 */2 * *";
   document.getElementById("set-schedule-tz").value = s.schedule_timezone || "Asia/Kolkata";
   document.getElementById("set-video-mode").value = s.video_mode || "both";
+  document.getElementById("set-presentation-style").value = s.presentation_style || "cinematic_explainer";
+  document.getElementById("set-voice-modulation").value = s.voice_modulation_style || "viral_tamil_explainer";
   document.getElementById("set-execution-backend").value = s.execution_backend || "github_actions";
   document.getElementById("set-language").value = s.language || "ta";
 
@@ -438,6 +440,8 @@ document.addEventListener("DOMContentLoaded", () => {
           schedule_cron: document.getElementById("set-schedule-cron").value.trim(),
           schedule_timezone: document.getElementById("set-schedule-tz").value.trim(),
           video_mode: document.getElementById("set-video-mode").value,
+          presentation_style: document.getElementById("set-presentation-style").value,
+          voice_modulation_style: document.getElementById("set-voice-modulation").value,
           execution_backend: document.getElementById("set-execution-backend").value,
           language: document.getElementById("set-language").value,
           target_long_minutes: Number(document.getElementById("set-long-min").value),

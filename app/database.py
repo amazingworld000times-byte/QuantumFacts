@@ -29,13 +29,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 
     # Video Format & Content
     "video_mode": "both",
+    "presentation_style": "cinematic_explainer",  # cinematic_explainer (Full Moving Video, Margin Machi style!) | hd_anchor_hook | hd_anchor_mixed
+    "voice_modulation_style": "viral_tamil_explainer",  # viral_tamil_explainer | suspense_documentary | news_briefing
     "language": "ta",
     "target_long_minutes": 9,
     "target_short_seconds": 55,
-    "anchor_ratio_percent": 25,
-    "ai_broll_clip_count": 3,
+    "anchor_ratio_percent": 20,
+    "ai_broll_clip_count": 5,
     "selected_anchor_id": "priya_studio",
-    "topic_niche": "Amazing worldwide science, technology, space, mega-projects, and astonishing true world stories explained clearly in engaging Tamil",
+    "topic_niche": "Amazing worldwide science, technology, business economics, space, mega-projects, and astonishing real-world stories explained in energetic spoken Tamil (Margin Machi style)",
     "blocked_keywords": "suicide,self-harm,explicit,gambling,crypto scam,medical advice,legal advice",
     "rss_feeds": DEFAULT_RSS_FEEDS,
 
@@ -45,20 +47,20 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "contains_synthetic_media": True,
     "delete_source_after_upload": True,
     "channel_display_name": "QuantumFacts",
-    "default_hashtags": "#QuantumFacts #TamilNews #WorldNewsTamil #AmazingFactsTamil #ScienceTamil #AIAnchor",
-    "description_footer": "Subscribe to QuantumFacts (@QuantumFacts0010) for amazing worldwide science, tech & real-world stories in Tamil!\nNote: This video features an AI-generated Tamil anchor and AI-assisted visuals.",
+    "default_hashtags": "#QuantumFacts #TamilFacts #AmazingWorldTamil #ScienceTamil #TamilExplained #Shorts",
+    "description_footer": "Subscribe to QuantumFacts (@QuantumFacts0010) for mind-blowing worldwide science, tech & real-world stories in spoken Tamil!\nNote: This video uses AI-assisted visuals and voice synthesis.",
 
-    # Free AI Providers (Upgraded Broadcast-Grade Zero-Cost Defaults)
+    # Free AI Providers (Upgraded Fast & Reliable Zero-Cost Defaults)
     "llm_primary": "gemini",
-    "gemini_model": "gemini-flash-latest",
-    "groq_model": "openai/gpt-oss-120b",
-    "tts_provider": "gemini_tts",               # gemini_tts (Expressive Free!) | edge_tts | google_cloud_tts
-    "image_provider": "cloudflare_lucid",       # cloudflare_lucid | hf_flux | stock_only
-    "hf_talking_head_space": "local_wav2lip_onnx",  # local_wav2lip_onnx (Unlimited CPU!) | HF Space ID
+    "gemini_model": "gemini-3.1-flash-lite",
+    "groq_model": "qwen/qwen3.8-27b",
+    "tts_provider": "gemini_tts",
+    "image_provider": "cloudflare_lucid",
+    "hf_talking_head_space": "fffiloni/LatentSync",
     "hf_talking_head_api_name": "",
-    "hf_video_space": "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
+    "hf_video_space": "multimodalart/wan2-1-fast",
     "hf_video_api_name": "",
-    "hf_space_timeout_sec": 180,
+    "hf_space_timeout_sec": 150,
     "enable_stock_broll": True,
 
     # GitHub Repo Config
@@ -156,14 +158,26 @@ DEFAULT_ANCHORS: list[dict[str, Any]] = [
     },
 ]
 
-# Legacy dead Space IDs to auto-upgrade on existing DBs
+# Legacy dead/slow Space IDs & blurry Wav2Lip to auto-upgrade on existing VM DBs
 LEGACY_SETTING_MIGRATIONS = {
-    "hf_talking_head_space": {"TMElyralab/MuseTalk": "local_wav2lip_onnx"},
-    "hf_video_space": {"Lightricks/LTX-Video": "zerogpu-aoti/wan2-2-fp8da-aoti-faster"},
+    "hf_talking_head_space": {
+        "TMElyralab/MuseTalk": "fffiloni/LatentSync",
+        "local_wav2lip_onnx": "fffiloni/LatentSync",
+    },
+    "hf_video_space": {
+        "Lightricks/LTX-Video": "multimodalart/wan2-1-fast",
+        "zerogpu-aoti/wan2-2-fp8da-aoti-faster": "multimodalart/wan2-1-fast",
+    },
     "tts_provider": {"edge_tts": "gemini_tts"},
     "image_provider": {"cloudflare_flux": "cloudflare_lucid"},
-    "gemini_model": {"gemini-2.5-flash": "gemini-flash-latest"},
-    "groq_model": {"llama-3.3-70b-versatile": "openai/gpt-oss-120b"},
+    "gemini_model": {
+        "gemini-2.5-flash": "gemini-3.1-flash-lite",
+        "gemini-flash-latest": "gemini-3.1-flash-lite",
+    },
+    "groq_model": {
+        "llama-3.3-70b-versatile": "qwen/qwen3.8-27b",
+        "openai/gpt-oss-120b": "qwen/qwen3.8-27b",
+    },
 }
 
 

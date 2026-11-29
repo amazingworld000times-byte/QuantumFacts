@@ -12,10 +12,51 @@ import edge_tts
 import httpx
 
 logger = logging.getLogger("tamil_studio.tts")
+_GEMINI_TTS_DAILY_EXHAUSTED = False
 
 GEMINI_TTS_VOICES = {
-    "Aoede", "Kore", "Leda", "Sulafat", "Zephyr", "Puck", "Charon", "Fenrir",
+    "Puck", "Aoede", "Kore", "Leda", "Sulafat", "Zephyr", "Charon", "Fenrir",
     "Callirrhoe", "Autonoe", "Despina", "Erinome", "Laomedeia", "Vindemiatrix",
+}
+
+# Margin Machi / Viral Tamil Explainer scene-by-scene vocal modulation cues!
+EMOTION_DIRECTIONS: dict[str, tuple[str, str, str]] = {
+    # emotion: (Gemini acting cue, edge-tts rate, edge-tts pitch)
+    "shocked_hook": (
+        "Energetic, amazed young Tamil YouTube storyteller (Margin Machi / Madan Gowri style). "
+        "Start punchy and expressive with surprised rising intonation on the question, lively conversational rhythm, NEVER flat or robotic like a newsreader",
+        "+14%",
+        "+5Hz",
+    ),
+    "curious_question": (
+        "Engaging, curious Tamil YouTube explainer talking directly to a friend — warm conversational Chennai Tamil flow, "
+        "natural rising tone on questions, lively pace, zero monotone",
+        "+10%",
+        "+3Hz",
+    ),
+    "dramatic_twist": (
+        "Dramatic Tamil storyteller revealing a shocking twist — lower your tone slightly with intrigue, "
+        "pause cleanly at ellipses (...), then burst with amazed excitement on the twist",
+        "+8%",
+        "-1Hz",
+    ),
+    "excited_reveal": (
+        "Enthusiastic, upbeat Tamil YouTube host breaking down mind-blowing numbers and facts — "
+        "animated pitch variation, crisp energy, smiling voice",
+        "+13%",
+        "+4Hz",
+    ),
+    "investigative_deepdive": (
+        "Smart, gripping Tamil business & science explainer — clear confident storytelling with natural vocal highs and lows, "
+        "conversational spoken cadence, engaging pauses",
+        "+10%",
+        "+1Hz",
+    ),
+    "punchy_outro": (
+        "Friendly, high-energy Tamil YouTuber wrapping up with a warm punchy call-to-action — bright upbeat ending",
+        "+12%",
+        "+4Hz",
+    ),
 }
 
 
@@ -43,22 +84,32 @@ def probe_media_duration(media_path: Path) -> float:
 async def _synthesize_gemini_tts(
     text: str,
     out_mp3: Path,
-    voice_name: str = "Aoede",
-    style_hint: str = "Warm, engaging, natural Tamil television news anchor with clear pronunciation and broadcast pacing",
+    voice_name: str = "Puck",
+    emotion: str = "excited_reveal",
+    modulation_style: str = "viral_tamil_explainer",
 ) -> None:
-    """100% Free Expressive Broadcast Tamil Voice via Gemini 2.5 Flash Preview TTS."""
+    """100% Free Expressive Modulated Tamil Voice via Gemini 2.5 Flash Preview TTS."""
+    global _GEMINI_TTS_DAILY_EXHAUSTED
+    if _GEMINI_TTS_DAILY_EXHAUSTED:
+        raise RuntimeError("Gemini TTS daily free quota already reached for this job")
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
 
-    chosen_voice = voice_name if voice_name in GEMINI_TTS_VOICES else "Aoede"
+    chosen_voice = voice_name if voice_name in GEMINI_TTS_VOICES else "Puck"
+    cue, _, _ = EMOTION_DIRECTIONS.get(emotion, EMOTION_DIRECTIONS["excited_reveal"])
+    if modulation_style == "suspense_documentary":
+        cue = f"Deep cinematic Tamil documentary narrator with dramatic pauses and rich vocal modulation. {cue}"
+    elif modulation_style == "news_briefing":
+        cue = f"Crisp energetic prime-time Tamil TV host with dynamic inflection. {cue}"
+
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
     payload = {
         "contents": [
             {
                 "parts": [
                     {
-                        "text": f"Speak naturally as a {style_hint}. Read ONLY the exact script below without adding extra words:\n\n{text}"
+                        "text": f"[Voice direction: {cue}. Speak ONLY the exact text below with natural pauses and rich pitch modulation — do not add any intro or extra words]:\n\n{text}"
                     }
                 ]
             }
@@ -83,12 +134,18 @@ async def _synthesize_gemini_tts(
                     tmp_pcm = out_mp3.with_suffix(".pcm")
                     tmp_pcm.write_bytes(pcm_bytes)
                     try:
-                        # Master 24kHz PCM -> crisp broadcast 48kHz stereo MP3 with gentle warmth/compression
+                        # Energetic 1.07x YouTube creator pace + warm studio mic EQ + tight broadcast compression
                         subprocess.run(
                             [
                                 "ffmpeg", "-y",
                                 "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(tmp_pcm),
-                                "-af", "highpass=f=80,acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,loudnorm=I=-16:TP=-1.5:LRA=9",
+                                "-af",
+                                "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,"
+                                "atempo=1.07,"
+                                "highpass=f=85,"
+                                "equalizer=f=3200:width_type=o:width=1.4:g=3,"
+                                "acompressor=threshold=-16dB:ratio=3:attack=8:release=100,"
+                                "loudnorm=I=-15:TP=-1.5:LRA=8",
                                 "-ar", "48000", "-ac", "2", "-b:a", "160k",
                                 str(out_mp3),
                             ],
@@ -99,7 +156,14 @@ async def _synthesize_gemini_tts(
                     finally:
                         tmp_pcm.unlink(missing_ok=True)
                     return
-                if resp.status_code in (429, 500, 503):
+                if resp.status_code == 429:
+                    if "exceeded your current quota" in resp.text.lower():
+                        _GEMINI_TTS_DAILY_EXHAUSTED = True
+                        raise RuntimeError("Gemini TTS daily free quota exhausted")
+                    last_err = RuntimeError(f"Gemini TTS HTTP 429: {resp.text[:160]}")
+                    await asyncio.sleep(2.0 * (attempt + 1))
+                    continue
+                if resp.status_code in (500, 503):
                     last_err = RuntimeError(f"Gemini TTS HTTP {resp.status_code}: {resp.text[:160]}")
                     await asyncio.sleep(2.0 * (attempt + 1))
                     continue
@@ -119,7 +183,9 @@ async def _synthesize_edge_tts(text: str, out_mp3: Path, voice: str, rate: str, 
         subprocess.run(
             [
                 "ffmpeg", "-y", "-i", str(raw_mp3),
-                "-af", "highpass=f=80,acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,loudnorm=I=-16:TP=-1.5:LRA=9",
+                "-af",
+                "highpass=f=85,equalizer=f=3200:width_type=o:width=1.4:g=3,"
+                "acompressor=threshold=-16dB:ratio=3:attack=8:release=100,loudnorm=I=-15:TP=-1.5:LRA=8",
                 "-ar", "48000", "-ac", "2", "-b:a", "160k",
                 str(out_mp3),
             ],
@@ -129,25 +195,6 @@ async def _synthesize_edge_tts(text: str, out_mp3: Path, voice: str, rate: str, 
         )
     finally:
         raw_mp3.unlink(missing_ok=True)
-
-
-def _synthesize_google_cloud_tts(text: str, out_mp3: Path, voice: str) -> None:
-    from google.cloud import texttospeech
-
-    client = texttospeech.TextToSpeechClient()
-    synthesis_input = texttospeech.SynthesisInput(text=text)
-    lang_code = "-".join(voice.split("-")[:2]) if "-" in voice else "ta-IN"
-    voice_params = texttospeech.VoiceSelectionParams(
-        language_code=lang_code,
-        name=voice if voice.startswith(("ta-", "en-")) and "Neural" not in voice else "ta-IN-Wavenet-A",
-    )
-    audio_config = texttospeech.AudioConfig(audio_encoding=texttospeech.AudioEncoding.MP3)
-    response = client.synthesize_speech(
-        input=synthesis_input,
-        voice=voice_params,
-        audio_config=audio_config,
-    )
-    out_mp3.write_bytes(response.audio_content)
 
 
 def _generate_silent_fallback(out_mp3: Path, seconds: float = 4.0) -> None:
@@ -169,46 +216,43 @@ async def synthesize_scene_audio(
     provider: str = "gemini_tts",
     voice: str = "ta-IN-PallaviNeural",
     gemini_voice: str = "Aoede",
-    voice_style: str = "Warm, engaging Tamil TV news presenter",
-    rate: str = "+4%",
-    pitch: str = "+0Hz",
+    emotion: str = "excited_reveal",
+    voice_modulation_style: str = "viral_tamil_explainer",
+    voice_style: str = "",
+    rate: str = "+10%",
+    pitch: str = "+2Hz",
 ) -> float:
-    """Generate expressive broadcast Tamil/English narration audio and return exact duration in seconds."""
+    """Generate expressive modulated spoken Tamil narration and return exact duration in seconds."""
     out_mp3.parent.mkdir(parents=True, exist_ok=True)
     clean_text = " ".join(text.split()).strip()
     if not clean_text:
         _generate_silent_fallback(out_mp3, 2.0)
         return 2.0
 
-    # 1. Primary: Free Gemini Expressive Broadcast TTS (natural emotion & Tamil prosody!)
+    _, emo_rate, emo_pitch = EMOTION_DIRECTIONS.get(emotion, EMOTION_DIRECTIONS["excited_reveal"])
+
+    # 1. Primary: Free Gemini Expressive Broadcast TTS with per-scene emotional modulation!
     if provider == "gemini_tts" and os.getenv("GEMINI_API_KEY", "").strip():
         try:
             await _synthesize_gemini_tts(
                 clean_text,
                 out_mp3,
                 voice_name=gemini_voice or "Aoede",
-                style_hint=voice_style or "Warm, engaging Tamil TV news presenter",
+                emotion=emotion,
+                modulation_style=voice_modulation_style,
             )
             return probe_media_duration(out_mp3)
         except Exception as exc:
-            logger.warning("Gemini Expressive TTS failed (%s), falling back to free edge-tts.", exc)
+            logger.warning("Gemini Expressive TTS failed (%s), falling back to modulated edge-tts.", exc)
 
-    # 2. Optional Google Cloud TTS Always Free
-    if provider == "google_cloud_tts" and os.getenv("GOOGLE_APPLICATION_CREDENTIALS"):
-        try:
-            _synthesize_google_cloud_tts(clean_text, out_mp3, voice)
-            return probe_media_duration(out_mp3)
-        except Exception as exc:
-            logger.warning("Google Cloud TTS failed (%s), falling back to free edge-tts.", exc)
-
-    # 3. Reliable Free Unlimited edge-tts
+    # 2. Fallback: Modulated Free Unlimited edge-tts
     try:
         edge_voice = voice if "-" in voice else "ta-IN-PallaviNeural"
-        await _synthesize_edge_tts(clean_text, out_mp3, edge_voice, rate, pitch)
+        await _synthesize_edge_tts(clean_text, out_mp3, edge_voice, emo_rate or rate, emo_pitch or pitch)
         return probe_media_duration(out_mp3)
     except Exception as exc:
-        logger.warning("edge-tts failed (%s), using timed silent track for dry-run resilience.", exc)
-        approx_sec = max(3.0, min(15.0, len(clean_text.split()) / 2.2))
+        logger.warning("edge-tts failed (%s), using timed silent track.", exc)
+        approx_sec = max(3.0, min(12.0, len(clean_text.split()) / 2.4))
         _generate_silent_fallback(out_mp3, approx_sec)
         return probe_media_duration(out_mp3)
 
@@ -222,7 +266,6 @@ def format_srt_timestamp(seconds: float) -> str:
 
 
 def build_srt_file(scene_entries: list[dict[str, Any]], srt_path: Path) -> Path:
-    """Create chunked SRT subtitle file aligned with each scene's exact TTS duration."""
     lines: list[str] = []
     idx = 1
     cursor = 0.0
@@ -233,7 +276,7 @@ def build_srt_file(scene_entries: list[dict[str, Any]], srt_path: Path) -> Path:
             cursor += dur
             continue
         words = text.split()
-        chunk_size = 8
+        chunk_size = 6
         chunks = [" ".join(words[i : i + chunk_size]) for i in range(0, len(words), chunk_size)]
         per_chunk = dur / max(1, len(chunks))
         for c_idx, chunk in enumerate(chunks):
