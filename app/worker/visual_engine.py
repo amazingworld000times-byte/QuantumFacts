@@ -76,17 +76,37 @@ async def download_file(url: str, out_path: Path, max_mb: int = 55) -> Path:
 # 1. FREE ZERO-KEY REAL MOVING HD VIDEO SEARCH (Wikimedia + NASA + Pexels + Pixabay)
 # ---------------------------------------------------------------------------
 
+WIKIMEDIA_BAD_TITLE_WORDS = (
+    "interview", "lecture", "speech", "conference", "talk", "presentation",
+    "wikipedia", "wikimania", "logo", "intro", "outro", "podcast", "panel",
+    "pronunciation", "sign_language", "asl_", "bsl_", "tutorial",
+)
+
+GENERIC_STOP_WORDS = {
+    "dense", "mysterious", "blurred", "dark", "bright", "amazing", "secret",
+    "modern", "ancient", "human", "figure", "pointing", "finger", "screen",
+    "world", "global", "new", "old", "big", "small", "fast", "slow",
+}
+
+
 async def fetch_wikimedia_video(query: str, out_mp4: Path, tracker: QuotaTracker) -> Path | None:
-    """100% Free, Zero-Key, Unlimited REAL HD moving video search on Wikimedia Commons!"""
-    queries = [_clean_search_terms(query, 3), _clean_search_terms(query, 2)]
-    # Add first standalone noun as final broad fallback
-    words = _clean_search_terms(query, 4).split()
-    if words:
-        queries.append(words[0])
-    queries = list(dict.fromkeys(q for q in queries if q))
+    """100% Free, Zero-Key REAL HD moving video search on Wikimedia Commons with strict relevance filtering!"""
+    raw_words = [w.lower() for w in re.sub(r"[^a-zA-Z0-9\s]", " ", query or "").split() if len(w) > 3]
+    meaningful = [w for w in raw_words if w not in GENERIC_STOP_WORDS]
+    if not meaningful:
+        return None
+
+    queries = []
+    if len(meaningful) >= 2:
+        queries.append(" ".join(meaningful[:3]))
+        queries.append(" ".join(meaningful[:2]))
+    else:
+        queries.append(meaningful[0])
+    queries = list(dict.fromkeys(queries))
 
     async with httpx.AsyncClient(timeout=20.0, headers=UA_HEADER) as client:
         for q in queries:
+            q_tokens = [tok for tok in q.split() if len(tok) > 3]
             try:
                 resp = await client.get(
                     "https://commons.wikimedia.org/w/api.php",
@@ -95,7 +115,7 @@ async def fetch_wikimedia_video(query: str, out_mp4: Path, tracker: QuotaTracker
                         "generator": "search",
                         "gsrnamespace": 6,
                         "gsrsearch": f"filetype:video {q}",
-                        "gsrlimit": 10,
+                        "gsrlimit": 12,
                         "prop": "imageinfo",
                         "iiprop": "url|mime|size",
                         "format": "json",
@@ -106,17 +126,23 @@ async def fetch_wikimedia_video(query: str, out_mp4: Path, tracker: QuotaTracker
                 pages = resp.json().get("query", {}).get("pages", {})
                 candidates = []
                 for p in pages.values():
+                    title_low = str(p.get("title", "")).lower()
+                    if any(bad in title_low for bad in WIKIMEDIA_BAD_TITLE_WORDS):
+                        continue
+                    # Strict relevance check: filename MUST contain at least one meaningful topic noun!
+                    if q_tokens and not any(tok in title_low for tok in q_tokens):
+                        continue
                     info = (p.get("imageinfo") or [{}])[0]
                     mime = str(info.get("mime", ""))
                     url = str(info.get("url", ""))
                     size = int(info.get("size") or 0)
                     if not url or url in tracker.used_urls:
                         continue
-                    if mime in ("video/webm", "video/mp4") and 150_000 <= size <= 45_000_000:
-                        candidates.append((size, url, mime))
-                # Prefer reasonably sized HD clips (2MB-20MB first)
-                candidates.sort(key=lambda x: abs(x[0] - 6_000_000))
-                for _, url, mime in candidates[:3]:
+                    if mime in ("video/webm", "video/mp4") and 350_000 <= size <= 45_000_000:
+                        score = sum(1 for tok in q_tokens if tok in title_low)
+                        candidates.append((-score, abs(size - 6_000_000), url, mime, title_low))
+                candidates.sort()
+                for _, _, url, mime, title_low in candidates[:3]:
                     try:
                         ext = ".webm" if "webm" in mime else ".mp4"
                         raw_path = out_mp4.with_suffix(ext)
@@ -137,7 +163,7 @@ async def fetch_wikimedia_video(query: str, out_mp4: Path, tracker: QuotaTracker
                             raw_path.unlink(missing_ok=True)
                         elif raw_path != out_mp4:
                             raw_path.replace(out_mp4)
-                        logger.info("Acquired REAL moving video from Wikimedia Commons for '%s'", q)
+                        logger.info("Acquired RELEVANT moving video from Wikimedia Commons (%s) for '%s'", title_low[:60], q)
                         return out_mp4
                     except Exception as exc:
                         logger.debug("Wikimedia video candidate skipped: %s", exc)

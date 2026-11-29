@@ -104,8 +104,17 @@ jobs:
             python -m app.worker.run_job --job-id "$JOB_ID"
           fi
 
+      - name: Upload Preview Video to GitHub Actions (Dry Run Only — Auto-Deletes in 1 Day)
+        if: ${{ inputs.dry_run == 'true' && success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-${{ inputs.job_id || github.run_id }}
+          path: preview_artifacts/
+          retention-days: 1
+          if-no-files-found: ignore
+
       - name: Safety Cleanup of Any Residual Media Files
         if: always()
         run: |
-          rm -rf tmp_jobs /tmp/job_config.json
+          rm -rf tmp_jobs preview_artifacts /tmp/job_config.json
           echo "All temporary source videos, audio, and images deleted."

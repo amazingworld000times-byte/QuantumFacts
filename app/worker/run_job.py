@@ -5,13 +5,14 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from app.config import TMP_JOBS_DIR
+from app.config import BASE_DIR, TMP_JOBS_DIR
 from app.worker.cleanup import delete_job_workspace
 from app.worker.graphics import (
     render_broadcast_overlay_png,
@@ -20,7 +21,7 @@ from app.worker.graphics import (
 )
 from app.worker.news_finder import NewsStory, pick_best_story
 from app.worker.script_writer import generate_storyboard
-from app.worker.tts_engine import build_srt_file, synthesize_scene_audio
+from app.worker.tts_engine import build_srt_file, synthesize_scenes_audio_consistent
 from app.worker.video_assembler import (
     build_image_scene_clip,
     build_video_scene_clip,
@@ -106,22 +107,25 @@ async def _render_scene_sequence(
     first_topic_img: Path | None = None
     elapsed = 0.0
 
-    for idx, sc in enumerate(scenes, start=1):
+    # Synthesize ALL scenes in this video with ONE CONSISTENT VOICE (batched Gemini TTS -> zero mid-video switch!)
+    audio_paths = [work_dir / f"{prefix}_scene_{i:02d}.mp3" for i in range(1, len(scenes) + 1)]
+    batch_sz = 6 if prefix == "short" else 5
+    scene_durations = await synthesize_scenes_audio_consistent(
+        scenes=scenes,
+        out_paths=audio_paths,
+        provider=tts_provider,
+        voice=anchor.get("tts_voice", "ta-IN-PallaviNeural"),
+        gemini_voice=gemini_voice,
+        voice_modulation_style=voice_mod_style,
+        rate=anchor.get("tts_rate", "+10%"),
+        pitch=anchor.get("tts_pitch", "+2Hz"),
+        batch_size=batch_sz,
+    )
+
+    for idx, (sc, audio_path, dur) in enumerate(zip(scenes, audio_paths, scene_durations), start=1):
         if max_total_sec is not None and elapsed >= max_total_sec - 2.0:
             break
 
-        audio_path = work_dir / f"{prefix}_scene_{idx:02d}.mp3"
-        dur = await synthesize_scene_audio(
-            sc.get("narration", ""),
-            audio_path,
-            provider=tts_provider,
-            voice=anchor.get("tts_voice", "ta-IN-PallaviNeural"),
-            gemini_voice=gemini_voice,
-            emotion=sc.get("emotion", "excited_reveal"),
-            voice_modulation_style=voice_mod_style,
-            rate=anchor.get("tts_rate", "+10%"),
-            pitch=anchor.get("tts_pitch", "+2Hz"),
-        )
         if max_total_sec is not None:
             seg_dur = min(dur, max_total_sec - elapsed)
             if seg_dur < 1.5:
@@ -359,9 +363,17 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             channel_name=channel_name,
         )
 
-        # 7. Upload to YouTube
+        # 7. Upload to YouTube OR stage preview files for GitHub Actions Artifact download (Dry Run)!
         if dry_run:
-            log("Step 6/7: Dry-run enabled — skipping YouTube upload.")
+            preview_dir = BASE_DIR / "preview_artifacts"
+            preview_dir.mkdir(parents=True, exist_ok=True)
+            staged = []
+            for p in (final_long_mp4, final_short_mp4, thumb_path):
+                if p and p.exists():
+                    shutil.copy2(p, preview_dir / p.name)
+                    staged.append(p.name)
+            (preview_dir / "storyboard.json").write_text(json.dumps(storyboard, ensure_ascii=False, indent=2), encoding="utf-8")
+            log(f"Step 6/7: Dry-run enabled — skipped YouTube upload. Staged preview for GitHub Actions download: {', '.join(staged)} (auto-deletes in 1 day).")
         else:
             await report_status(job_id, {"status": "uploading_youtube", "logs": "\n".join(log_lines)}, local_db=local_db)
             log("Step 6/7: Uploading to YouTube with containsSyntheticMedia=true...")
@@ -377,6 +389,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             hashtags = config.get("default_hashtags", "")
             full_desc = f"{storyboard.get('youtube_description', story.title)}\n\nSource: {story.url}\n\n{footer}\n{hashtags}".strip()
 
+            upload_warnings: list[str] = []
             if final_long_mp4 and final_long_mp4.exists():
                 up_long = upload_video_to_youtube(
                     video_path=final_long_mp4,
@@ -397,19 +410,29 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 if result["youtube_long_url"]:
                     short_desc += f"\nWatch full video: {result['youtube_long_url']}\n"
                 short_desc += f"\n{footer}\n#Shorts {hashtags}"
-                up_short = upload_video_to_youtube(
-                    video_path=final_short_mp4,
-                    title=storyboard.get("short_title", f"{story.title[:75]} #Shorts"),
-                    description=short_desc.strip(),
-                    tags=list(dict.fromkeys(["Shorts"] + storyboard.get("tags", []))),
-                    category_id=config.get("youtube_category_id", "28"),
-                    privacy_status=config.get("youtube_privacy", "private"),
-                    contains_synthetic_media=bool(config.get("contains_synthetic_media", True)),
-                    thumbnail_path=None,
-                    token_json_str=token_json,
-                )
-                result["youtube_short_url"] = up_short["url"]
-                log(f"Uploaded Short: {up_short['url']}")
+                try:
+                    up_short = upload_video_to_youtube(
+                        video_path=final_short_mp4,
+                        title=storyboard.get("short_title", f"{story.title[:75]} #Shorts"),
+                        description=short_desc.strip(),
+                        tags=list(dict.fromkeys(["Shorts"] + storyboard.get("tags", []))),
+                        category_id=config.get("youtube_category_id", "28"),
+                        privacy_status=config.get("youtube_privacy", "private"),
+                        contains_synthetic_media=bool(config.get("contains_synthetic_media", True)),
+                        thumbnail_path=None,
+                        token_json_str=token_json,
+                    )
+                    result["youtube_short_url"] = up_short["url"]
+                    log(f"Uploaded Short: {up_short['url']}")
+                except Exception as short_exc:
+                    if result["youtube_long_url"]:
+                        upload_warnings.append(f"Short upload skipped ({short_exc})")
+                        log(f"WARNING: Long-Form succeeded, Short upload skipped: {short_exc}")
+                    else:
+                        raise
+
+            if upload_warnings:
+                result["error_message"] = "; ".join(upload_warnings)
 
         result["status"] = "completed"
         log("Pipeline finished successfully!")
