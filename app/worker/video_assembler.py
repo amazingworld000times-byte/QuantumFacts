@@ -13,9 +13,11 @@ import numpy as np
 logger = logging.getLogger("tamil_studio.ffmpeg")
 
 XFADE_SEC = 0.35
+BEAT_XFADE_SEC = 0.32
+INTRA_TRANSITIONS = ["smoothleft", "fade", "smoothright", "wipeleft", "dissolve"]
 
 HIGHLIGHT_WORD_RE = re.compile(
-    r"(₹|\d|lakh|crore|sip|emi|salary|dubai|rent|loan|rule|debt|tax|profit|loss|interest|fund|bank|gold|free|zero|crore\+|pov)",
+    r"(₹|\d|lakh|crore|sip|emi|salary|dubai|rent|loan|rule|debt|tax|profit|loss|interest|fund|bank|gold|free|zero|pov|chennai|coimbatore|savings|peace)",
     re.IGNORECASE,
 )
 
@@ -27,7 +29,6 @@ def _run_ffmpeg(cmd: list[str], timeout: int = 420) -> None:
 
 
 def _escape_ffmpeg_filter_path(path: Path) -> str:
-    """Escape absolute path cleanly for FFmpeg filter arguments on both Windows (C\\:/...) and Linux."""
     posix = path.resolve().as_posix()
     return posix.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
 
@@ -54,12 +55,7 @@ def build_scene_karaoke_ass(
     height: int = 1080,
     is_tamil_script: bool = False,
 ) -> Path | None:
-    """
-    Generate an exact 'POV Panam' style word-by-word karaoke .ass subtitle file:
-      - Bottom-center bold rounded typography with thick black ink stroke (NO bulky bar!)
-      - Spoken words turn crisp bright white; ₹ figures & key finance words glow golden-yellow (#FACC15)!
-      - Upcoming words remain gently dimmed silver-gray so viewer's eyes track naturally.
-    """
+    """Word-by-word karaoke .ass subtitle file (white spoken, #FACC15 golden-yellow numbers/keywords, gray upcoming)."""
     clean = " ".join(str(caption_text or "").split()).strip()
     if not clean:
         return None
@@ -71,11 +67,10 @@ def build_scene_karaoke_ass(
         font_name = "Noto Sans Tamil" if is_tamil_script else "Noto Sans"
 
     font_size = int(height * (0.044 if not is_vertical else 0.032))
-    margin_v = int(height * (0.068 if not is_vertical else 0.165))
-    margin_lr = int(width * (0.09 if not is_vertical else 0.075))
-    outline_px = 4.2 if not is_vertical else 3.8
+    margin_v = int(height * (0.062 if not is_vertical else 0.160))
+    margin_lr = int(width * (0.08 if not is_vertical else 0.07))
+    outline_px = 4.4 if not is_vertical else 3.8
 
-    # ASS colors are &HAABBGGRR (Primary = spoken crisp white, Secondary = upcoming dimmed gray)
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
@@ -85,7 +80,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Karaoke,{font_name},{font_size},&H00FFFFFF,&H009AA4B2,&H000A0C12,&H78000000,-1,0,0,0,100,100,0.4,0,1,{outline_px},2.2,2,{margin_lr},{margin_lr},{margin_v},1
+Style: Karaoke,{font_name},{font_size},&H00FFFFFF,&H009AA4B2,&H00080A10,&H78000000,-1,0,0,0,100,100,0.4,0,1,{outline_px},2.2,2,{margin_lr},{margin_lr},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -96,7 +91,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if not chunks:
         return None
 
-    # Keep captions strictly within spoken portion (excluding trailing xfade breathing tail)
     usable_dur = max(0.8, duration - 0.12)
     chunk_weights = [sum(max(2, len(w)) for w in ch) for ch in chunks]
     total_w = float(sum(chunk_weights)) or 1.0
@@ -123,24 +117,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 used_cs += cs
             safe_w = _ass_escape(w)
             if HIGHLIGHT_WORD_RE.search(w):
-                # Golden yellow highlight (#FACC15 -> BGR 15CCFA) when spoken!
                 parts.append(f"{{\\kf{cs}\\1c&H0015CCFA&}}{safe_w}{{\\1c&H00FFFFFF&}}")
             else:
                 parts.append(f"{{\\kf{cs}}}{safe_w}")
 
-        line_txt = " ".join(parts)
-        events.append(f"Dialogue: 0,{_ass_time(t0)},{_ass_time(t1)},Karaoke,,0,0,0,,{line_txt}")
+        events.append(f"Dialogue: 0,{_ass_time(t0)},{_ass_time(t1)},Karaoke,,0,0,0,,{' '.join(parts)}")
 
     out_ass.parent.mkdir(parents=True, exist_ok=True)
     out_ass.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return out_ass
 
 
-def generate_pov_story_bgm_wav(out_wav: Path, duration_sec: float, bpm: float = 76.0) -> Path:
-    """
-    Synthesize a warm, emotional lo-fi felt-piano + gentle deep sub-bass storytelling score
-    (ideal for 'POV Panam' middle-class life & finance stories — never distracts from deep male voice!).
-    """
+def generate_pov_story_bgm_wav(out_wav: Path, duration_sec: float, bpm: float = 78.0) -> Path:
+    """Warm emotional lo-fi felt-piano + gentle deep sub-bass storytelling score."""
     sr = 48000
     dur = max(4.0, float(duration_sec) + 1.0)
     n_samples = int(sr * dur)
@@ -151,16 +140,14 @@ def generate_pov_story_bgm_wav(out_wav: Path, duration_sec: float, bpm: float = 
     bar_idx = (np.floor(t / bar_dur).astype(np.int32)) % 4
     bar_t = t - np.floor(t / bar_dur) * bar_dur
 
-    # Emotional storytelling chord progression: Am9 -> Fmaj7 -> Cmaj9 -> G6
-    bass_roots = np.array([110.00, 87.31, 130.81, 98.00], dtype=np.float32)  # A2, F2, C3, G2
-    mid_notes = np.array([261.63, 220.00, 293.66, 246.94], dtype=np.float32)  # C4, A3, D4, B3
-    top_notes = np.array([329.63, 329.63, 392.00, 329.63], dtype=np.float32)  # E4, E4, G4, E4
+    bass_roots = np.array([110.00, 87.31, 130.81, 98.00], dtype=np.float32)
+    mid_notes = np.array([261.63, 220.00, 293.66, 246.94], dtype=np.float32)
+    top_notes = np.array([329.63, 329.63, 392.00, 329.63], dtype=np.float32)
 
     root_f = bass_roots[bar_idx]
     mid_f = mid_notes[bar_idx]
     top_f = top_notes[bar_idx]
 
-    # 1. Soft felt-piano chord swell at the start of every bar
     chord_env = (1.0 - np.exp(-bar_t * 14.0)) * np.exp(-bar_t * 0.72)
     piano = chord_env * (
         0.22 * np.sin(2.0 * np.pi * root_f * 2.0 * t)
@@ -168,12 +155,9 @@ def generate_pov_story_bgm_wav(out_wav: Path, duration_sec: float, bpm: float = 
         + 0.12 * np.sin(2.0 * np.pi * top_f * t)
         + 0.04 * np.sin(4.0 * np.pi * mid_f * t)
     )
-
-    # 2. Gentle warm sub-bass pad
     pad_env = (1.0 - np.exp(-bar_t * 4.0)) * np.exp(-bar_t * 0.25)
     sub_pad = 0.18 * pad_env * np.sin(2.0 * np.pi * root_f * t)
 
-    # 3. Delicate reflective high piano arpeggio pulse on beats 1, 2, 3, 4
     beat_idx = np.floor(t / beat_dur).astype(np.int32)
     beat_t = t - beat_idx * beat_dur
     arp_ratios = np.array([2.0, 2.5, 3.0, 2.5], dtype=np.float32)
@@ -182,7 +166,6 @@ def generate_pov_story_bgm_wav(out_wav: Path, duration_sec: float, bpm: float = 
     arp = 0.055 * arp_env * np.sin(2.0 * np.pi * arp_f * t)
 
     mix = np.tanh((piano + sub_pad + arp) * 0.85) * 0.42
-
     fade_n = min(int(sr * 1.5), n_samples // 4)
     mix[:fade_n] *= np.linspace(0.0, 1.0, fade_n, dtype=np.float32)
     mix[-fade_n:] *= np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
@@ -198,97 +181,199 @@ def generate_pov_story_bgm_wav(out_wav: Path, duration_sec: float, bpm: float = 
     return out_wav
 
 
-def _gentle_comic_motion_expr(motion_style: int, frames: int, width: int, height: int, fps: int) -> str:
-    """Subtle, classy 2D comic panel camera push/drift (1.00 -> 1.06, never dizzying!)."""
-    style = motion_style % 4
+def _dynamic_comic_motion_expr(motion_style: int, frames: int, width: int, height: int, fps: int) -> str:
+    """
+    6 crisp, energetic 2D comic camera animations biased toward the upper-third (y=0.30)
+    so South Indian comic faces & heads are NEVER cropped on 16:9 widescreen!
+    """
+    style = motion_style % 6
     f_max = max(1, frames - 1)
     if style == 0:
-        return f"zoompan=z='1.0+0.065*on/{f_max}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
+        # Smooth cinematic push-in toward upper-center subject
+        return f"zoompan=z='1.02+0.12*on/{f_max}':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.30':d={frames}:s={width}x{height}:fps={fps}"
     if style == 1:
-        return f"zoompan=z='1.065-0.06*on/{f_max}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
+        # Dramatic pull-back reveal
+        return f"zoompan=z='1.15-0.12*on/{f_max}':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.30':d={frames}:s={width}x{height}:fps={fps}"
     if style == 2:
-        return f"zoompan=z='1.06':x='(iw-iw/zoom)*on/{f_max}':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
-    return f"zoompan=z='1.06':x='(iw-iw/zoom)*(1-on/{f_max})':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps}"
+        # Smooth left-to-right comic pan
+        return f"zoompan=z='1.12':x='(iw-iw/zoom)*on/{f_max}':y='(ih-ih/zoom)*0.28':d={frames}:s={width}x{height}:fps={fps}"
+    if style == 3:
+        # Smooth right-to-left comic pan
+        return f"zoompan=z='1.12':x='(iw-iw/zoom)*(1-on/{f_max})':y='(ih-ih/zoom)*0.28':d={frames}:s={width}x{height}:fps={fps}"
+    if style == 4:
+        # Vertical tilt-up reveal
+        return f"zoompan=z='1.12':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(0.55-0.35*on/{f_max})':d={frames}:s={width}x{height}:fps={fps}"
+    # Punchy eased impact zoom
+    return f"zoompan=z='1.0+0.14*sqrt(on/{f_max})':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.30':d={frames}:s={width}x{height}:fps={fps}"
 
 
-def build_image_scene_clip(
+def render_comic_beat_video(
     *,
     image_path: Path,
-    audio_path: Path,
-    overlay_png: Path,
     out_mp4: Path,
     duration: float,
-    ass_path: Path | None = None,
     width: int = 1920,
     height: int = 1080,
     fps: int = 30,
     motion_style: int = 0,
-    pad_tail_sec: float = XFADE_SEC,
-) -> tuple[Path, float]:
+    overlay_png: Path | None = None,
+) -> Path:
     """
-    Build a 2D Comic Panel scene clip with gentle camera drift + metric/rule overlay + burned-in karaoke captions!
-    Adds a clean `pad_tail_sec` silence tail so downstream cross-dissolves NEVER clip spoken words.
+    Render a single silent, razor-sharp 30fps animated 2D comic shot (3.5-6.5s) with:
+      - Lanczos HD upscale + subtle unsharp mask (keeps FLUX black ink outlines super crisp at 1080p!)
+      - Dynamic animated camera push/pan/tilt (never static!)
+      - Animated smooth glide-in for the iOS metric / golden rule overlay!
     """
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    total_dur = duration + max(0.0, pad_tail_sec)
-    frames = max(fps, int(round(total_dur * fps)))
-    scale_w, scale_h = int(width * 1.12), int(height * 1.12)
-    kb = _gentle_comic_motion_expr(motion_style, frames, width, height, fps)
+    frames = max(fps, int(round(duration * fps)))
+    scale_w, scale_h = int(width * 1.16), int(height * 1.16)
+    kb = _dynamic_comic_motion_expr(motion_style, frames, width, height, fps)
 
-    ass_stage = f",ass='{_escape_ffmpeg_filter_path(ass_path)}'" if (ass_path and ass_path.exists()) else ""
-    filter_complex = (
-        f"[0:v]scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
-        f"crop={scale_w}:{scale_h},{kb},format=rgba[bg];"
-        f"[bg][2:v]overlay=0:0{ass_stage},format=yuv420p[vout];"
-        f"[1:a]apad=pad_dur={pad_tail_sec + 0.1:.2f},atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS[aout]"
-    )
-    cmd = [
-        "ffmpeg", "-y",
-        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(image_path),
-        "-i", str(audio_path),
-        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(overlay_png),
-        "-filter_complex", filter_complex,
-        "-map", "[vout]",
-        "-map", "[aout]",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k",
-        "-t", f"{total_dur:.3f}",
-        "-movflags", "+faststart",
-        str(out_mp4),
-    ]
+    if overlay_png and overlay_png.exists():
+        # Smooth animated slide-and-fade entrance for the metric/rule overlay (glides cleanly from t=0.18s -> 0.65s!)
+        fc = (
+            f"[0:v]scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={scale_w}:{scale_h}:(iw-{scale_w})/2:(ih-{scale_h})*0.30,"
+            f"unsharp=5:5:0.45:3:3:0.20,{kb},format=rgba[bg];"
+            f"[1:v]format=rgba,fade=t=in:st=0.15:d=0.38:alpha=1[ov];"
+            f"[bg][ov]overlay=x='if(lt(t,0.15),{int(width*0.06)},if(lt(t,0.62),{int(width*0.06)}*pow(1-(t-0.15)/0.47,3),0))':y=0,"
+            f"format=yuv420p[vout]"
+        )
+        cmd = [
+            "ffmpeg", "-y",
+            "-loop", "1", "-t", f"{duration:.3f}", "-i", str(image_path),
+            "-loop", "1", "-t", f"{duration:.3f}", "-i", str(overlay_png),
+            "-filter_complex", fc,
+            "-map", "[vout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-t", f"{duration:.3f}",
+            "-an",
+            str(out_mp4),
+        ]
+    else:
+        fc = (
+            f"[0:v]scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={scale_w}:{scale_h}:(iw-{scale_w})/2:(ih-{scale_h})*0.30,"
+            f"unsharp=5:5:0.45:3:3:0.20,{kb},format=yuv420p[vout]"
+        )
+        cmd = [
+            "ffmpeg", "-y",
+            "-loop", "1", "-t", f"{duration:.3f}", "-i", str(image_path),
+            "-filter_complex", fc,
+            "-map", "[vout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-t", f"{duration:.3f}",
+            "-an",
+            str(out_mp4),
+        ]
     _run_ffmpeg(cmd)
-    return out_mp4, total_dur
+    return out_mp4
 
 
-def build_video_scene_clip(
+def render_animated_video_beat(
     *,
     video_path: Path,
-    audio_path: Path,
-    overlay_png: Path,
     out_mp4: Path,
     duration: float,
-    ass_path: Path | None = None,
     width: int = 1920,
     height: int = 1080,
     fps: int = 30,
+    overlay_png: Path | None = None,
+) -> Path:
+    """Normalize an AI-animated 2D comic video clip (Wan 2.1) into a silent 30fps beat."""
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    if overlay_png and overlay_png.exists():
+        fc = (
+            f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={width}:{height},fps={fps},format=rgba[bg];"
+            f"[1:v]format=rgba,fade=t=in:st=0.15:d=0.38:alpha=1[ov];"
+            f"[bg][ov]overlay=0:0,format=yuv420p[vout]"
+        )
+        cmd = [
+            "ffmpeg", "-y",
+            "-stream_loop", "-1", "-i", str(video_path),
+            "-loop", "1", "-t", f"{duration:.3f}", "-i", str(overlay_png),
+            "-filter_complex", fc,
+            "-map", "[vout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-t", f"{duration:.3f}",
+            "-an",
+            str(out_mp4),
+        ]
+    else:
+        fc = (
+            f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={width}:{height},fps={fps},format=yuv420p[vout]"
+        )
+        cmd = [
+            "ffmpeg", "-y",
+            "-stream_loop", "-1", "-i", str(video_path),
+            "-filter_complex", fc,
+            "-map", "[vout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-t", f"{duration:.3f}",
+            "-an",
+            str(out_mp4),
+        ]
+    _run_ffmpeg(cmd)
+    return out_mp4
+
+
+def build_multi_beat_scene_clip(
+    *,
+    beat_videos: list[tuple[Path, float]],
+    audio_path: Path,
+    out_mp4: Path,
+    duration: float,
+    ass_path: Path | None = None,
+    scene_idx: int = 0,
     pad_tail_sec: float = XFADE_SEC,
 ) -> tuple[Path, float]:
-    """Full-screen animated 2D comic clip with metric/rule overlay + burned-in karaoke captions."""
+    """
+    Combine 2-3 distinct visual beats (Comic Shot 1 -> 30fps Animated Chart/Question/Rule -> Comic Shot 2)
+    into ONE seamless statement clip with:
+      - Smooth varied intra-scene xfade transitions (smoothleft / fade / wipeleft / smoothright)
+      - Continuous rock-steady word-by-word karaoke captions burned on top across ALL beats!
+      - Exact voiceover audio + clean breathing tail so inter-scene dissolves never cut words!
+    """
+    if not beat_videos:
+        raise ValueError("build_multi_beat_scene_clip requires at least 1 beat video.")
+
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     total_dur = duration + max(0.0, pad_tail_sec)
     ass_stage = f",ass='{_escape_ffmpeg_filter_path(ass_path)}'" if (ass_path and ass_path.exists()) else ""
-    filter_complex = (
-        f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},fps={fps},format=rgba[vid];"
-        f"[vid][2:v]overlay=0:0{ass_stage},format=yuv420p[vout];"
-        f"[1:a]apad=pad_dur={pad_tail_sec + 0.1:.2f},atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS[aout]"
+
+    inputs: list[str] = []
+    for p, _ in beat_videos:
+        inputs.extend(["-i", str(p)])
+    audio_inp_idx = len(beat_videos)
+    inputs.extend(["-i", str(audio_path)])
+
+    filter_parts: list[str] = []
+    if len(beat_videos) == 1:
+        filter_parts.append(f"[0:v]setpts=PTS-STARTPTS{ass_stage},format=yuv420p[vout]")
+    else:
+        cur_v = "0:v"
+        cum_d = beat_videos[0][1]
+        for bi in range(1, len(beat_videos)):
+            d_i = beat_videos[bi][1]
+            fd = min(BEAT_XFADE_SEC, max(0.15, min(cum_d, d_i) * 0.22))
+            offset = max(0.1, cum_d - fd)
+            trans = INTRA_TRANSITIONS[(scene_idx + bi) % len(INTRA_TRANSITIONS)]
+            nxt_v = f"bv{bi}"
+            filter_parts.append(f"[{cur_v}][{bi}:v]xfade=transition={trans}:duration={fd:.3f}:offset={offset:.3f}[{nxt_v}]")
+            cur_v = nxt_v
+            cum_d = offset + d_i
+        filter_parts.append(f"[{cur_v}]setpts=PTS-STARTPTS{ass_stage},format=yuv420p[vout]")
+
+    filter_parts.append(
+        f"[{audio_inp_idx}:a]apad=pad_dur={pad_tail_sec + 0.15:.2f},atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS[aout]"
     )
+
     cmd = [
         "ffmpeg", "-y",
-        "-stream_loop", "-1", "-i", str(video_path),
-        "-i", str(audio_path),
-        "-loop", "1", "-t", f"{total_dur:.3f}", "-i", str(overlay_png),
-        "-filter_complex", filter_complex,
+        *inputs,
+        "-filter_complex", ";".join(filter_parts),
         "-map", "[vout]",
         "-map", "[aout]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
@@ -302,7 +387,6 @@ def build_video_scene_clip(
 
 
 def _xfade_batch(clips_with_durs: list[tuple[Path, float]], out_mp4: Path, fade_sec: float = XFADE_SEC) -> tuple[Path, float]:
-    """Smoothly cross-dissolve 1..5 normalized clips with zero audio overlap clipping!"""
     if len(clips_with_durs) == 1:
         p, d = clips_with_durs[0]
         if p != out_mp4:
@@ -331,11 +415,10 @@ def _xfade_batch(clips_with_durs: list[tuple[Path, float]], out_mp4: Path, fade_
         cur_a = next_a
         cum_dur = offset + d_i
 
-    fc = ";".join(v_parts + a_parts)
     cmd = [
         "ffmpeg", "-y",
         *inputs,
-        "-filter_complex", fc,
+        "-filter_complex", ";".join(v_parts + a_parts),
         "-map", f"[{cur_v}]",
         "-map", f"[{cur_a}]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
@@ -356,10 +439,7 @@ def concatenate_clips(
     add_ambient_pad: bool = True,
     smooth_xfade: bool = True,
 ) -> Path:
-    """
-    Assemble all comic scene clips using hierarchical smooth cross-dissolves (max 5 inputs per FFmpeg pass -> fast & low RAM!)
-    and mix the warm emotional POV lo-fi felt-piano score gently underneath the deep bass male voiceover.
-    """
+    """Assemble all multi-beat scene clips via hierarchical cross-dissolves + warm POV felt-piano BGM."""
     if not clip_paths:
         raise ValueError("No scene clips provided to concatenate.")
 
@@ -393,9 +473,7 @@ def concatenate_clips(
     else:
         concat_txt = out_mp4.parent / f"{out_mp4.stem}_concat.txt"
         concat_txt.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in clip_paths), encoding="utf-8")
-        _run_ffmpeg(
-            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(raw_merged)]
-        )
+        _run_ffmpeg(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(raw_merged)])
 
     if add_ambient_pad:
         total_dur = probe_media_duration(raw_merged)

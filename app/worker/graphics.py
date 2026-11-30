@@ -147,13 +147,22 @@ def render_pov_card_overlay_png(
             width=2,
         )
 
-        # Golden circular icon badge (₹ for rupee metrics, ★ otherwise)
+        # Golden circular icon badge (₹ for rupee metrics, crisp drawn star polygon otherwise — never missing glyph!)
         ix0 = x0 + 20
         iy0 = y0 + (card_h - icon_d) // 2
         draw.ellipse([ix0, iy0, ix0 + icon_d, iy0 + icon_d], fill=gold_fill)
-        glyph = "₹" if ("₹" in m_val or "RS" in m_val.upper() or "LAKH" in m_val.upper() or "CRORE" in m_val.upper()) else "★"
-        gw = _text_width(draw, glyph, icon_font)
-        draw.text((ix0 + (icon_d - gw) // 2, iy0 + int(icon_d * 0.16)), glyph, font=icon_font, fill=(18, 22, 34, 255))
+        if any(k in m_val.upper() for k in ("₹", "RS", "LAKH", "CRORE", "K", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9")):
+            glyph = "₹"
+            gw = _text_width(draw, glyph, icon_font)
+            draw.text((ix0 + (icon_d - gw) // 2, iy0 + int(icon_d * 0.16)), glyph, font=icon_font, fill=(18, 22, 34, 255))
+        else:
+            # Draw clean geometric bolt/diamond emblem (zero font-missing-glyph risk!)
+            scx, scy = ix0 + icon_d // 2, iy0 + icon_d // 2
+            sr = int(icon_d * 0.28)
+            draw.polygon(
+                [(scx, scy - sr), (scx + sr, scy), (scx, scy + sr), (scx - sr, scy)],
+                fill=(18, 22, 34, 255),
+            )
 
         tx = ix0 + icon_d + 18
         if m_lbl:

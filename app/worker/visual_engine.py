@@ -28,10 +28,10 @@ CLOUDFLARE_COMIC_MODELS = [
 ]
 
 POV_COMIC_STYLE_PREFIX = (
-    "2D graphic novel comic book illustration, warm South Indian cinematic daylight palette, "
-    "clean bold black ink outlines, rich cel-shaded flat coloring, expressive eyes and natural human emotion, "
-    "soft depth-of-field background blur, modern Tamil indie comic storytelling style, "
-    "strictly no text, no speech bubbles, no letters, no numbers, no watermark"
+    "Masterpiece 2D graphic novel comic book illustration, warm South Indian golden daylight palette, "
+    "razor-sharp clean black ink outlines, rich studio cel-shading, expressive human eyes and natural emotion, "
+    "centered framing with generous headroom above characters, soft shallow depth-of-field background blur, "
+    "strictly no text, no letters, no numbers, no speech bubbles, blank unmarked papers and screens, no watermark"
 )
 
 AI_HORDE_MODELS = [
@@ -179,6 +179,12 @@ async def generate_comic_cloudflare(prompt: str, out_path: Path, tracker: QuotaT
         for mdl in CLOUDFLARE_COMIC_MODELS:
             url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{mdl}"
             payload: dict[str, Any] = {"prompt": prompt}
+            if "flux-1-schnell" in mdl:
+                payload["steps"] = 5  # Sweet spot: ultra-sharp ink lines (~211 neurons = ~47 free comic frames/day!)
+            elif "phoenix" in mdl:
+                payload["width"] = 1280
+                payload["height"] = 720
+                payload["num_steps"] = 20
             resp = await client.post(url, headers=headers, json=payload)
             if resp.status_code == 429:
                 tracker.cf_exhausted = True

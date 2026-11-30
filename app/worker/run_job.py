@@ -19,17 +19,25 @@ from app.worker.graphics import (
     render_pov_card_overlay_png,
     render_youtube_thumbnail,
 )
+from app.worker.motion_graphics import (
+    render_animated_breakdown_bars_clip,
+    render_animated_comparison_chart_clip,
+    render_animated_question_clip,
+    render_animated_rule_reveal_clip,
+)
 from app.worker.news_finder import NewsStory, pick_best_story
 from app.worker.script_writer import generate_storyboard
 from app.worker.tts_engine import build_srt_file, synthesize_scenes_audio_consistent
 from app.worker.video_assembler import (
+    BEAT_XFADE_SEC,
     XFADE_SEC,
-    build_image_scene_clip,
+    build_multi_beat_scene_clip,
     build_scene_karaoke_ass,
-    build_video_scene_clip,
     concatenate_clips,
+    render_animated_video_beat,
+    render_comic_beat_video,
 )
-from app.worker.visual_engine import QuotaTracker, acquire_comic_visual_for_scene
+from app.worker.visual_engine import QuotaTracker, acquire_2d_comic_scene_image, acquire_comic_visual_for_scene
 from app.worker.youtube_uploader import upload_video_to_youtube
 
 logging.basicConfig(
@@ -73,6 +81,70 @@ async def report_status(
         logger.warning("Could not report status to GCP Dashboard webhook: %s", exc)
 
 
+def _render_motion_beat_clip(
+    *,
+    motion_beat: dict[str, Any],
+    bg_image: Path | None,
+    out_mp4: Path,
+    duration: float,
+    width: int,
+    height: int,
+    accent_color: str,
+) -> Path:
+    """Render a true 30fps animated motion-graphic beat (Question / Comparison Chart / Breakdown Meter / Rule Reveal)."""
+    kind = str(motion_beat.get("kind") or "rule_reveal").strip().lower()
+    if kind == "question":
+        return render_animated_question_clip(
+            out_mp4,
+            question_text=str(motion_beat.get("question_text") or motion_beat.get("title") or "Who really wins in the end?"),
+            subtitle_hint=str(motion_beat.get("subtitle") or "BURNING QUESTION"),
+            bg_image_path=bg_image,
+            duration=duration,
+            width=width,
+            height=height,
+            accent_color=accent_color,
+        )
+    if kind == "comparison_chart":
+        return render_animated_comparison_chart_clip(
+            out_mp4,
+            chart_title=str(motion_beat.get("title") or "REAL COMPARISON"),
+            left_label=str(motion_beat.get("left_label") or "Option A"),
+            left_value=float(motion_beat.get("left_value") or 50),
+            left_display=str(motion_beat.get("left_display") or "₹50K"),
+            right_label=str(motion_beat.get("right_label") or "Option B"),
+            right_value=float(motion_beat.get("right_value") or 80),
+            right_display=str(motion_beat.get("right_display") or "₹80K"),
+            winner_note=str(motion_beat.get("winner_note") or ""),
+            bg_image_path=bg_image,
+            duration=duration,
+            width=width,
+            height=height,
+            accent_color=accent_color,
+        )
+    if kind == "expense_meter":
+        return render_animated_breakdown_bars_clip(
+            out_mp4,
+            title=str(motion_beat.get("title") or "MONTHLY REALITY BREAKDOWN"),
+            items=list(motion_beat.get("items") or []),
+            bg_image_path=bg_image,
+            duration=duration,
+            width=width,
+            height=height,
+            accent_color=accent_color,
+        )
+    return render_animated_rule_reveal_clip(
+        out_mp4,
+        rule_tag=str(motion_beat.get("rule_tag") or motion_beat.get("subtitle") or "GOLDEN RULE"),
+        rule_title=str(motion_beat.get("title") or "Smart Financial Habits Win"),
+        rule_detail=str(motion_beat.get("rule_detail") or ""),
+        bg_image_path=bg_image,
+        duration=duration,
+        width=width,
+        height=height,
+        accent_color=accent_color,
+    )
+
+
 async def _render_comic_sequence(
     *,
     scenes: list[dict[str, Any]],
@@ -86,8 +158,14 @@ async def _render_comic_sequence(
     config: dict[str, Any],
     tracker: QuotaTracker,
     ai_video_budget: list[int],
+    reusable_comic_pool: list[Path] | None = None,
 ) -> tuple[list[Path], list[float], list[dict[str, Any]], list[Path]]:
-    """Render a 100% faceless 2D comic sequence (Long 16:9 or Vertical Short 9:16) with deep bass voice + karaoke + cards."""
+    """
+    Render a rich, dynamic 2D Comic POV sequence where EVERY statement gets 2-3 changing animated visuals:
+      - Long scenes: Beat 1 (AI 2D Comic Shot + Slide-in Metric) -> Beat 2 (30fps Animated Chart/Question/Meter/Rule) -> Beat 3 (2nd Unique AI 2D Comic Reaction Shot + Slide-in Rule)!
+      - Short scenes: Beat 1 (AI 2D Comic Shot) -> Beat 2 (30fps Animated Chart/Question/Meter/Rule)!
+      - Continuous burned-in word-by-word karaoke captions stay rock-steady across all intra-scene beats!
+    """
     anchor = config.get("anchor", {})
     accent_color = anchor.get("accent_color", "#f5d033")
     channel_name = config.get("channel_display_name", "QuantumFacts")
@@ -98,6 +176,7 @@ async def _render_comic_sequence(
     bass_boost_db = int(anchor.get("bass_boost_db", 7))
     caption_style = config.get("caption_style", "tanglish_karaoke")
     orientation = "landscape" if width >= height else "portrait"
+    is_long_seq = prefix == "long"
 
     clips: list[Path] = []
     clip_durations: list[float] = []
@@ -105,7 +184,7 @@ async def _render_comic_sequence(
     comic_stills: list[Path] = []
     elapsed = 0.0
 
-    # Synthesize ALL scenes with ONE consistent deep-bass voice from start to finish!
+    # Synthesize ALL scenes with ONE consistent deep-bass voice (batched -> 1-3 calls total, zero speaker switch!)
     audio_paths = [work_dir / f"{prefix}_scene_{i:02d}.mp3" for i in range(1, len(scenes) + 1)]
     batch_sz = 6 if prefix == "short" else 5
     scene_durations = await synthesize_scenes_audio_consistent(
@@ -125,58 +204,171 @@ async def _render_comic_sequence(
     for idx, (sc, audio_path, dur) in enumerate(zip(scenes, audio_paths, scene_durations), start=1):
         if max_total_sec is not None and elapsed >= max_total_sec - 2.0:
             break
-
         if max_total_sec is not None:
             seg_dur = min(dur, max_total_sec - elapsed)
-            if seg_dur < 1.5:
+            if seg_dur < 1.8:
                 break
         else:
             seg_dur = dur
         elapsed += seg_dur
         srt_entries.append({"duration": seg_dur, "narration": sc.get("narration", "")})
 
-        # Acquire 2D Comic illustration (Cloudflare FLUX -> AI Horde -> HF FLUX -> Openverse Comic Filter)
-        asset_path, is_video, comic_still = await acquire_comic_visual_for_scene(
-            scene=sc,
-            scene_idx=idx + (0 if prefix == "long" else 50),
-            character_bible=character_bible,
-            work_dir=work_dir,
-            story_title=story.title,
-            story_fallback_images=story.image_urls,
-            config=config,
-            tracker=tracker,
-            ai_video_budget=ai_video_budget,
-            orientation=orientation,
-        )
-        if comic_still and comic_still.exists():
-            comic_stills.append(comic_still)
+        tail_pad = XFADE_SEC if idx < len(scenes) else 0.15
+        total_scene_dur = seg_dur + tail_pad
 
-        if not asset_path or not asset_path.exists():
-            asset_path = render_comic_fallback_card(
-                work_dir / f"{prefix}_card_{idx:02d}.jpg",
-                headline=sc.get("rule_text") or sc.get("metric_value") or story.title[:54],
-                key_points=[sc.get("metric_label", ""), sc.get("rule_tag", ""), story.title[:68]],
+        # --- ACQUIRE BEAT 1 VISUAL (Primary 2D Comic Panel) ---
+        p1_prompt = str(sc.get("comic_prompt_1") or sc.get("comic_scene_prompt") or story.title)
+        p2_prompt = str(sc.get("comic_prompt_2") or p1_prompt)
+        stock_q = str(sc.get("stock_query") or "indian city street")
+
+        # When rendering a Short right after Long-Form ("both" mode), reuse Long's crisp AI comic panels
+        # if available so we stay comfortably inside Cloudflare's 10,000 FREE daily neurons!
+        if not is_long_seq and reusable_comic_pool and len(reusable_comic_pool) >= idx:
+            comic_img_1: Path | None = reusable_comic_pool[(idx - 1) * 2 % len(reusable_comic_pool)]
+            is_vid_1 = False
+            asset_1: Path | None = comic_img_1
+        else:
+            asset_1, is_vid_1, comic_img_1 = await acquire_comic_visual_for_scene(
+                scene={**sc, "comic_scene_prompt": p1_prompt},
+                scene_idx=idx * 2 - 1 + (0 if is_long_seq else 100),
+                character_bible=character_bible,
+                work_dir=work_dir,
+                story_title=story.title,
+                story_fallback_images=story.image_urls,
+                config=config,
+                tracker=tracker,
+                ai_video_budget=ai_video_budget if is_long_seq else [0],
+                orientation=orientation,
+            )
+
+        if comic_img_1 and comic_img_1.exists():
+            comic_stills.append(comic_img_1)
+
+        # Fallback backdrop only if every single image generator failed
+        if not asset_1 or not asset_1.exists():
+            asset_1 = render_comic_fallback_card(
+                work_dir / f"{prefix}_fallback_{idx:02d}.jpg",
+                headline=sc.get("rule_text") or sc.get("metric_value") or story.title[:50],
+                key_points=[sc.get("metric_label", ""), sc.get("rule_tag", ""), story.title[:60]],
                 width=width,
                 height=height,
                 accent_color=accent_color,
                 channel_name=channel_name,
             )
-            is_video = False
+            comic_img_1 = asset_1
+            is_vid_1 = False
 
-        # Sleek POV Panam transparent metric/rule overlay (ZERO bulky news bar, ZERO anchor photo!)
-        overlay_png = render_pov_card_overlay_png(
-            work_dir / f"{prefix}_overlay_{idx:02d}.png",
+        # --- DECIDE 2 BEATS vs 3 BEATS PER STATEMENT ---
+        # Every statement >= 8.5s gets 3 DISTINCT ANIMATIONS (Comic 1 -> 30fps Motion Graphic -> Comic 2)!
+        # Shorter statements (e.g. 5-8s in Shorts) get 2 DISTINCT ANIMATIONS (Comic 1 -> 30fps Motion Graphic)!
+        use_three_beats = is_long_seq and total_scene_dur >= 8.5
+        motion_beat = sc.get("motion_beat") or {}
+
+        # Beat 1 Overlay (Animated slide-in iOS ₹ Metric Pill)
+        ov1_png = render_pov_card_overlay_png(
+            work_dir / f"{prefix}_ov1_{idx:02d}.png",
             width=width,
             height=height,
             metric_label=sc.get("metric_label", ""),
             metric_value=sc.get("metric_value", ""),
-            rule_tag=sc.get("rule_tag", ""),
-            rule_text=sc.get("rule_text", ""),
+            rule_tag="" if use_three_beats else sc.get("rule_tag", ""),
+            rule_text="" if use_three_beats else sc.get("rule_text", ""),
             channel_name=channel_name,
             accent_color=accent_color,
         )
 
-        # Word-by-word karaoke .ass captions (Tanglish or Tamil)
+        beat_videos: list[tuple[Path, float]] = []
+
+        if use_three_beats:
+            # 3 ANIMATIONS PER STATEMENT! Add BEAT_XFADE_SEC cushion on beats 1 & 2 so xfade overlaps cleanly!
+            d1 = round(total_scene_dur * 0.36 + BEAT_XFADE_SEC + 0.08, 3)
+            d2 = round(total_scene_dur * 0.32 + BEAT_XFADE_SEC + 0.08, 3)
+            d3 = round(total_scene_dur * 0.34 + 0.12, 3)
+
+            # Beat 1: Primary 2D Comic Panel (Animated push/pan + glide-in metric card)
+            b1_mp4 = work_dir / f"{prefix}_s{idx:02d}_b1.mp4"
+            if is_vid_1:
+                render_animated_video_beat(
+                    video_path=asset_1, out_mp4=b1_mp4, duration=d1, width=width, height=height, overlay_png=ov1_png
+                )
+            else:
+                render_comic_beat_video(
+                    image_path=asset_1, out_mp4=b1_mp4, duration=d1, width=width, height=height,
+                    motion_style=idx * 2, overlay_png=ov1_png,
+                )
+            beat_videos.append((b1_mp4, d1))
+
+            # Beat 2: TRUE 30fps Animated Motion Graphic (Comparison Chart / Expense Meter / Burning Question / Golden Rule!)
+            b2_mp4 = work_dir / f"{prefix}_s{idx:02d}_b2_mg.mp4"
+            _render_motion_beat_clip(
+                motion_beat=motion_beat,
+                bg_image=comic_img_1,
+                out_mp4=b2_mp4,
+                duration=d2,
+                width=width,
+                height=height,
+                accent_color=accent_color,
+            )
+            beat_videos.append((b2_mp4, d2))
+
+            # Beat 3: SECOND UNIQUE AI 2D Comic Panel (Close-up / Contrast Reaction Shot + Glide-in Rule Card!)
+            comic_img_2 = await acquire_2d_comic_scene_image(
+                scene_prompt=p2_prompt,
+                character_bible=character_bible,
+                stock_query=stock_q,
+                out_path=work_dir / f"comic_{idx * 2:02d}.jpg",
+                tracker=tracker,
+                image_provider=config.get("image_provider", "cloudflare_flux_comic"),
+                fallback_urls=story.image_urls,
+                orientation=orientation,
+            )
+            if comic_img_2 and comic_img_2.exists():
+                comic_stills.append(comic_img_2)
+            else:
+                comic_img_2 = comic_img_1
+
+            ov3_png = render_pov_card_overlay_png(
+                work_dir / f"{prefix}_ov3_{idx:02d}.png",
+                width=width,
+                height=height,
+                metric_label="",
+                metric_value="",
+                rule_tag=sc.get("rule_tag", ""),
+                rule_text=sc.get("rule_text", ""),
+                channel_name=channel_name,
+                accent_color=accent_color,
+            )
+            b3_mp4 = work_dir / f"{prefix}_s{idx:02d}_b3.mp4"
+            render_comic_beat_video(
+                image_path=comic_img_2, out_mp4=b3_mp4, duration=d3, width=width, height=height,
+                motion_style=idx * 2 + 1, overlay_png=ov3_png,
+            )
+            beat_videos.append((b3_mp4, d3))
+        else:
+            # 2 ANIMATIONS PER STATEMENT (Fast-Cut Shorts or brief statements: Comic Panel -> 30fps Animated Graphic!)
+            d1 = round(total_scene_dur * 0.52 + BEAT_XFADE_SEC + 0.08, 3)
+            d2 = round(total_scene_dur * 0.50 + 0.12, 3)
+
+            b1_mp4 = work_dir / f"{prefix}_s{idx:02d}_b1.mp4"
+            render_comic_beat_video(
+                image_path=asset_1, out_mp4=b1_mp4, duration=d1, width=width, height=height,
+                motion_style=idx * 2, overlay_png=ov1_png,
+            )
+            beat_videos.append((b1_mp4, d1))
+
+            b2_mp4 = work_dir / f"{prefix}_s{idx:02d}_b2_mg.mp4"
+            _render_motion_beat_clip(
+                motion_beat=motion_beat,
+                bg_image=comic_img_1,
+                out_mp4=b2_mp4,
+                duration=d2,
+                width=width,
+                height=height,
+                accent_color=accent_color,
+            )
+            beat_videos.append((b2_mp4, d2))
+
+        # Word-by-word karaoke .ass captions continuous across ALL beats in this statement!
         ass_path: Path | None = None
         if caption_style != "off":
             is_tamil_sub = caption_style == "tamil_karaoke"
@@ -191,32 +383,18 @@ async def _render_comic_sequence(
             )
 
         clip_out = work_dir / f"{prefix}_clip_{idx:02d}.mp4"
-        tail_pad = XFADE_SEC if idx < len(scenes) else 0.15
-        if is_video:
-            built_p, built_dur = build_video_scene_clip(
-                video_path=asset_path,
-                audio_path=audio_path,
-                overlay_png=overlay_png,
-                out_mp4=clip_out,
-                duration=seg_dur,
-                ass_path=ass_path,
-                width=width,
-                height=height,
-                pad_tail_sec=tail_pad,
-            )
-        else:
-            built_p, built_dur = build_image_scene_clip(
-                image_path=asset_path,
-                audio_path=audio_path,
-                overlay_png=overlay_png,
-                out_mp4=clip_out,
-                duration=seg_dur,
-                ass_path=ass_path,
-                width=width,
-                height=height,
-                motion_style=idx,
-                pad_tail_sec=tail_pad,
-            )
+        built_p, built_dur = build_multi_beat_scene_clip(
+            beat_videos=beat_videos,
+            audio_path=audio_path,
+            out_mp4=clip_out,
+            duration=seg_dur,
+            ass_path=ass_path,
+            scene_idx=idx,
+            pad_tail_sec=tail_pad,
+        )
+        # Clean up per-beat temp files immediately to keep runner disk tiny
+        for bp, _ in beat_videos:
+            bp.unlink(missing_ok=True)
         clips.append(built_p)
         clip_durations.append(built_dur)
 
@@ -283,23 +461,26 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             local_db=local_db,
         )
 
-        # 2. Write POV Panam 2D Comic Storyboard JSON (100% faceless, deep spoken Tamil, Tanglish karaoke, metric/rule cards!)
-        log("Step 2/6: Writing POV Panam 2D comic storyboard with consistent characters & rupee math...")
+        # 2. Write FULL 3-Act POV Panam 2D Comic Storyboard (Questions -> Explanations -> Math -> Rules -> Conclusion!)
+        log("Step 2/6: Writing FULL 3-Act POV storyboard (15 scenes with 2-3 animations per statement)...")
         storyboard = await generate_storyboard(story, config)
         character_bible = str(storyboard.get("character_bible") or "")
         scenes = storyboard.get("scenes", [])
         short_scenes = storyboard.get("short_scenes", scenes[:6])
-        log(f"Storyboard ready: {len(scenes)} long comic scenes, {len(short_scenes)} short scenes (ZERO anchor images).")
+        log(
+            f"Storyboard ready: {len(scenes)} long scenes (~{len(scenes) * 3} animated visual beats!), "
+            f"{len(short_scenes)} short scenes (~{len(short_scenes) * 2} beats, ZERO anchor images)."
+        )
 
         ai_video_budget = [int(config.get("ai_broll_clip_count", 2))]
         all_comic_stills: list[Path] = []
         final_long_mp4: Path | None = None
         final_short_mp4: Path | None = None
 
-        # 3. Render Long-Form 16:9 2D Comic POV Video
+        # 3. Render FULL Long-Form 16:9 Multi-Beat Animated 2D Comic POV Video
         if video_mode in ("long", "both"):
             await report_status(job_id, {"status": "rendering_long_video", "logs": "\n".join(log_lines)}, local_db=local_db)
-            log("Step 3/6: Rendering 16:9 2D Comic POV video (Deep Bass voice + Karaoke captions + Metric/Rule cards + Cross-Dissolves)...")
+            log("Step 3/6: Rendering 16:9 FULL 3-Act 2D Comic POV video (3 animations/statement: Comic + 30fps Charts/Questions/Rules + Reaction + Karaoke)...")
             long_clips, long_durs, long_srt_entries, stills = await _render_comic_sequence(
                 scenes=scenes,
                 character_bible=character_bible,
@@ -325,10 +506,10 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             )
             log(f"Long-Form rendered: {final_long_mp4.name} ({final_long_mp4.stat().st_size / (1024*1024):.2f} MB)")
 
-        # 4. Render Vertical 9:16 2D Comic YouTube Short
+        # 4. Render Vertical 9:16 Multi-Beat 2D Comic YouTube Short
         if video_mode in ("short", "both"):
             await report_status(job_id, {"status": "rendering_short_video", "logs": "\n".join(log_lines)}, local_db=local_db)
-            log("Step 4/6: Rendering vertical 9:16 2D Comic Short (<= 58s, Deep Bass voice + Karaoke + Metric/Rule cards)...")
+            log("Step 4/6: Rendering vertical 9:16 2D Comic Short (2 animations/statement + 30fps Charts/Questions + Karaoke)...")
             max_short_sec = min(58.0, float(config.get("target_short_seconds", 55)))
             short_clips, short_durs, short_srt_entries, stills_s = await _render_comic_sequence(
                 scenes=short_scenes,
@@ -341,7 +522,8 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 story=story,
                 config=config,
                 tracker=tracker,
-                ai_video_budget=[0],  # Crisp 2D comic panels for Shorts!
+                ai_video_budget=[0],
+                reusable_comic_pool=all_comic_stills if all_comic_stills else None,
             )
             all_comic_stills.extend(stills_s)
             if short_clips:
@@ -358,7 +540,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
 
         # 5. 100% Faceless 2D Comic Comparison Thumbnail (ZERO Anchor Photo!)
         left_comic = all_comic_stills[0] if len(all_comic_stills) >= 1 else None
-        right_comic = all_comic_stills[min(2, len(all_comic_stills) - 1)] if len(all_comic_stills) >= 2 else None
+        right_comic = all_comic_stills[min(1, len(all_comic_stills) - 1)] if len(all_comic_stills) >= 2 else None
         thumb_path = render_youtube_thumbnail(
             work_dir / "thumbnail.jpg",
             headline=storyboard.get("thumbnail_headline", story.title[:36]),
