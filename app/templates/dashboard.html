@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QuantumFacts — Tamil 2D Comic POV Studio</title>
+  <title>QuantumFacts — Tamil Realistic POV Video Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}" />
 </head>
@@ -14,8 +14,8 @@
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-600 flex items-center justify-center text-xl shadow-lg text-slate-950 font-black">🎙️</div>
         <div>
-          <h1 class="text-lg font-bold tracking-tight text-white">QuantumFacts — Tamil 2D Comic POV Studio</h1>
-          <p class="text-xs text-slate-400">100% Faceless 2D Comic Stories • Deep Bass Male Voices • Burned-in Karaoke Captions • 100% Free Cloud Stack</p>
+          <h1 class="text-lg font-bold tracking-tight text-white">QuantumFacts — Tamil Realistic POV Video Studio</h1>
+          <p class="text-xs text-slate-400">100% Faceless High-Res Realistic Animated Clips • Normal Male & Female Voices • AI Quality Verified • 100% Free Cloud Stack</p>
         </div>
       </div>
 
@@ -39,7 +39,7 @@
     <!-- Navigation Tabs -->
     <nav class="flex flex-wrap gap-2 mb-6">
       <button data-tab="overview" class="tab-btn active px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">1. Overview & Run</button>
-      <button data-tab="anchors" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">2. Voice Models (Deep Bass — Voice Only)</button>
+      <button data-tab="anchors" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">2. Voice Models (Male & Female — Voice Only)</button>
       <button data-tab="schedule" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">3. Schedule, POV Style & Feeds</button>
       <button data-tab="youtube" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">4. YouTube & Cleanup</button>
       <button data-tab="providers" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">5. Free AI & GitHub Pull</button>
@@ -75,8 +75,8 @@
       <div class="glass-card rounded-2xl p-6">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
-            <h2 class="text-lg font-bold text-white">Launch 2D Comic POV Video Pipeline</h2>
-            <p class="text-xs text-slate-400">Generates 100% faceless 2D South Indian comic illustrations + deep bass male Tamil voice + metric/rule cards + karaoke captions (ZERO anchor photo anywhere!).</p>
+            <h2 class="text-lg font-bold text-white">Launch High-Res Realistic POV Video Pipeline</h2>
+            <p class="text-xs text-slate-400">Generates 100% faceless high-resolution realistic animated clips per sentence + smooth animated charts + natural male/female Tamil voice + AI Quality Check (ZERO anchor photo anywhere!).</p>
           </div>
           <button id="btn-refresh-overview" class="text-xs px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800">Refresh</button>
         </div>
@@ -85,8 +85,8 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Story Content Mode</label>
             <select id="run-content-mode" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="pov_life_finance">POV Life & Finance (POV Panam Style)</option>
-              <option value="world_amazing_comic">World Amazing 2D Comic</option>
+              <option value="pov_life_finance">POV Life & Finance Stories (Realistic Cinema)</option>
+              <option value="world_amazing_realistic">World Amazing Science & Real Stories</option>
             </select>
           </div>
           <div>
@@ -120,7 +120,7 @@
             <span>Dry Run (Skip YouTube — Download preview MP4 + thumbnail from GitHub Actions Artifacts, auto-deletes in 1 day!)</span>
           </label>
           <button id="btn-trigger-run" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-sm font-bold text-slate-950 shadow-lg">
-            🚀 Generate 2D Comic Video
+            🚀 Generate High-Res Realistic Video
           </button>
         </div>
       </div>
@@ -147,13 +147,13 @@
       </div>
     </section>
 
-    <!-- ===================== TAB 2: VOICE MODELS (DEEP BASS MALE — VOICE ONLY) ===================== -->
+    <!-- ===================== TAB 2: VOICE MODELS (NORMAL MALE & FEMALE — VOICE ONLY) ===================== -->
     <section id="tab-anchors" class="tab-panel hidden space-y-6">
       <div class="glass-card rounded-2xl p-6">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 class="text-lg font-bold text-white">Select Deep Bass Voice Narrator (Voice Only — Zero Anchor Photo!)</h2>
-            <p class="text-xs text-slate-400">Preview real Tamil voice samples below. Only the narrator voice is used — videos are 100% faceless 2D comic illustrations.</p>
+            <h2 class="text-lg font-bold text-white">Select Natural Tamil Voice Narrator (Male & Female — Voice Only)</h2>
+            <p class="text-xs text-slate-400">Preview clean natural male & female Tamil voice samples below. Zero artificial deep bass and zero anchor photo anywhere — 100% faceless realistic animated videos.</p>
           </div>
           <button id="btn-new-anchor" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950">+ Add Custom Voice Model</button>
         </div>
@@ -168,44 +168,44 @@
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Voice Display Name</label>
-            <input id="edit-anchor-name" type="text" class="w-full rounded-xl px-3 py-2 text-sm" placeholder="e.g. Surya — Cinema Deep Bass (Male)" />
+            <input id="edit-anchor-name" type="text" class="w-full rounded-xl px-3 py-2 text-sm" placeholder="e.g. Surya — Natural Host (Male)" />
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Gender</label>
             <select id="edit-anchor-gender" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="male">Male (Deep Bass)</option>
-              <option value="female">Female (Voice Only)</option>
+              <option value="male">Male (Natural Voice)</option>
+              <option value="female">Female (Natural Voice)</option>
             </select>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Gemini Expressive Voice (Primary Free)</label>
             <select id="edit-anchor-gemini-voice" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="Charon">Charon (Deep Resonant Male Storyteller — Default!)</option>
-              <option value="Fenrir">Fenrir (Heavy Cinema Baritone Male)</option>
-              <option value="Orus">Orus (Warm Elder-Brother POV Male)</option>
-              <option value="Iapetus">Iapetus (Authoritative Finance Bass Male)</option>
-              <option value="Alnilam">Alnilam (Ultra-Deep Dark Suspense Male)</option>
-              <option value="Enceladus">Enceladus (Breathy Smooth Deep Male)</option>
-              <option value="Puck">Puck (Energetic Youthful Male)</option>
-              <option value="Aoede">Aoede (Warm Expressive Female — Voice Only)</option>
+              <option value="Orus">Orus (Natural Warm Male Storyteller — Default)</option>
+              <option value="Iapetus">Iapetus (Friendly Everyday Male)</option>
+              <option value="Puck">Puck (Crisp Energetic Male Explainer)</option>
+              <option value="Charon">Charon (Calm Narrative Male)</option>
+              <option value="Aoede">Aoede (Natural Warm Female Storyteller)</option>
+              <option value="Zephyr">Zephyr (Bright Modern Female Explainer)</option>
+              <option value="Kore">Kore (Calm Documentary Female)</option>
+              <option value="Leda">Leda (Gentle Conversational Female)</option>
             </select>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Backup Edge TTS Voice (Unlimited Free)</label>
             <select id="edit-anchor-voice" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="ta-IN-ValluvarNeural">ta-IN-ValluvarNeural (Tamil Male — Deep Bass EQ)</option>
-              <option value="ta-IN-PallaviNeural">ta-IN-PallaviNeural (Tamil Female — Voice Only)</option>
+              <option value="ta-IN-ValluvarNeural">ta-IN-ValluvarNeural (Normal Tamil Male)</option>
+              <option value="ta-IN-PallaviNeural">ta-IN-PallaviNeural (Normal Tamil Female)</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Sub-Bass Boost EQ (0 to 12 dB @ 110Hz)</label>
-            <input id="edit-anchor-bass" type="number" min="0" max="12" value="7" class="w-full rounded-xl px-3 py-2 text-sm" />
+            <label class="block text-xs text-slate-400 mb-1">Optional Warmth EQ (0 dB = Clean Natural Voice)</label>
+            <input id="edit-anchor-bass" type="number" min="0" max="6" value="0" class="w-full rounded-xl px-3 py-2 text-sm" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Speech Rate / Pitch (e.g. +6% / -8Hz)</label>
+            <label class="block text-xs text-slate-400 mb-1">Speech Rate / Pitch (e.g. +5% / 0Hz)</label>
             <div class="flex gap-2">
-              <input id="edit-anchor-rate" type="text" value="+6%" class="w-1/2 rounded-xl px-3 py-2 text-sm" />
-              <input id="edit-anchor-pitch" type="text" value="-8Hz" class="w-1/2 rounded-xl px-3 py-2 text-sm" />
+              <input id="edit-anchor-rate" type="text" value="+5%" class="w-1/2 rounded-xl px-3 py-2 text-sm" />
+              <input id="edit-anchor-pitch" type="text" value="+0Hz" class="w-1/2 rounded-xl px-3 py-2 text-sm" />
             </div>
           </div>
           <div>
@@ -231,7 +231,7 @@
     <!-- ===================== TAB 3: SCHEDULE, POV STYLE & FEEDS ===================== -->
     <section id="tab-schedule" class="tab-panel hidden space-y-6">
       <div class="glass-card rounded-2xl p-6 space-y-5">
-        <h2 class="text-lg font-bold text-white">Periodic Schedule, POV Comic Style & Topic Feeds</h2>
+        <h2 class="text-lg font-bold text-white">Periodic Schedule, Realistic POV Style & Topic Feeds</h2>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <label class="flex items-center gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 cursor-pointer">
@@ -290,14 +290,14 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Story Content Mode</label>
             <select id="set-content-mode" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="pov_life_finance">POV Life & Finance Stories (POV Panam Style — Recommended!)</option>
-              <option value="world_amazing_comic">World Amazing Science & Tech (2D Comic Style)</option>
+              <option value="pov_life_finance">POV Life & Finance Stories (Realistic Cinema — Recommended!)</option>
+              <option value="world_amazing_realistic">World Amazing Science & Real Stories (HD Video + Realistic AI)</option>
             </select>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Burned-In Karaoke Captions</label>
             <select id="set-caption-style" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="tanglish_karaoke">Tanglish Word-by-Word Karaoke (Exact POV Panam Look!)</option>
+              <option value="tanglish_karaoke">Tanglish Word-by-Word Karaoke (Crisp Zero-Box Look!)</option>
               <option value="tamil_karaoke">Tamil Script Word-by-Word Karaoke</option>
               <option value="off">Off (Soft SRT Track Only)</option>
             </select>
@@ -305,9 +305,9 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Voice Modulation Style</label>
             <select id="set-voice-modulation" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="pov_deep_storyteller">POV Deep Storyteller (Calm Emotional Weight — Recommended!)</option>
-              <option value="viral_tamil_explainer">Margin Machi / Punchy Tamil Economics</option>
-              <option value="suspense_documentary">Dark Deep-Bass Suspense Documentary</option>
+              <option value="natural_storyteller">Natural Conversational Storyteller (Recommended!)</option>
+              <option value="viral_tamil_explainer">Energetic Tamil Finance & Facts Explainer</option>
+              <option value="suspense_documentary">Calm Documentary Narrator</option>
             </select>
           </div>
         </div>
@@ -318,8 +318,8 @@
             <input id="set-long-min" type="range" min="6" max="14" value="10" class="w-full" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Optional 2D Animated Hero Scenes (<span id="lbl-broll-count">2</span> clips via free HF Wan 2.1, rest crisp 2D comic panels)</label>
-            <input id="set-broll-count" type="range" min="0" max="4" value="2" class="w-full" />
+            <label class="block text-xs text-slate-400 mb-1">AI-Animated Realistic Clips via HF Wan 2.1 (<span id="lbl-broll-count">4</span> clips + unlimited real HD stock videos)</label>
+            <input id="set-broll-count" type="range" min="0" max="8" value="4" class="w-full" />
           </div>
         </div>
 
@@ -392,14 +392,14 @@
             <input id="set-synthetic-media" type="checkbox" class="w-5 h-5" />
             <div>
               <div class="text-sm font-semibold">Disclose AI Content (`containsSyntheticMedia=true`)</div>
-              <div class="text-xs text-slate-400">Clean disclosure for AI comic art & voice; does NOT hurt monetization.</div>
+              <div class="text-xs text-slate-400">Clean disclosure for AI-assisted realistic visuals & voice; does NOT hurt monetization.</div>
             </div>
           </label>
           <label class="flex items-center gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 cursor-pointer">
             <input id="set-delete-after" type="checkbox" class="w-5 h-5" />
             <div>
               <div class="text-sm font-semibold">Auto-Delete Source & Rendered Video After Upload</div>
-              <div class="text-xs text-slate-400">Deletes all raw audio, comic images & temporary clips immediately to save disk space.</div>
+              <div class="text-xs text-slate-400">Deletes all raw audio, clips & temporary media immediately to save disk space.</div>
             </div>
           </label>
         </div>
@@ -459,7 +459,7 @@
 
       <!-- Free AI Providers Config -->
       <div class="glass-card rounded-2xl p-6 space-y-5">
-        <h2 class="text-lg font-bold text-white">100% Free AI Provider Settings (2D Comic Stack)</h2>
+        <h2 class="text-lg font-bold text-white">100% Free AI Provider Settings (High-Res Realistic Video Stack)</h2>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
@@ -481,29 +481,29 @@
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Free Tamil Deep-Bass TTS Engine</label>
+            <label class="block text-xs text-slate-400 mb-1">Free Natural Tamil TTS Engine</label>
             <select id="set-tts-provider" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="gemini_tts">Gemini 2.5 Flash Expressive TTS (Deep Bass Male + edge-tts backup)</option>
-              <option value="edge_tts">edge-tts Unlimited Deep-Bass ValluvarNeural</option>
+              <option value="gemini_tts">Gemini 2.5 Flash Natural TTS (Male & Female + edge-tts backup)</option>
+              <option value="edge_tts">edge-tts Unlimited Natural Valluvar & Pallavi</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Free 2D Comic Image Generator</label>
+            <label class="block text-xs text-slate-400 mb-1">Free Realistic Visual Generator</label>
             <select id="set-image-provider" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="cloudflare_flux_comic">Cloudflare FLUX.1-schnell (~85 Free/Day) + AI Horde + HF FLUX</option>
-              <option value="ai_horde">AI Horde Free Community GPU (Zero Key) + Comic Filter</option>
-              <option value="hf_flux">Hugging Face Free FLUX.1-schnell Space</option>
+              <option value="cloudflare_flux_realistic">Cloudflare FLUX.2 (Native 16:9 & 9:16 4K Look) + Real HD Videos</option>
+              <option value="ai_horde">AI Horde Photorealistic Free GPU + Real HD Videos</option>
+              <option value="hf_flux">Hugging Face Free FLUX.1-schnell + Real HD Videos</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Optional 2D Comic Animation Space (Free I2V)</label>
+            <label class="block text-xs text-slate-400 mb-1">Realistic AI Video Animation Space (Free I2V)</label>
             <input id="set-hf-video-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="multimodalart/wan2-1-fast" />
           </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-slate-800 pt-4">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">HF Space Timeout (seconds, auto-fallback to crisp comic panel)</label>
+            <label class="block text-xs text-slate-400 mb-1">HF Space Timeout (seconds, auto-fallback to zero-jitter HD motion)</label>
             <input id="set-hf-timeout" type="number" min="30" max="300" value="140" class="w-full rounded-xl px-3 py-2 text-sm" />
           </div>
         </div>

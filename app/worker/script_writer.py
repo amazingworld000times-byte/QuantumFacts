@@ -51,12 +51,13 @@ def _strip_banned_intros(narration: str) -> str:
 
 def _lang_instructions(lang: str) -> str:
     if lang == "ta":
-        return """SPOKEN COLLOQUIAL TAMIL (பேச்சுத் தமிழ் — EXACTLY like 'POV Panam' & 'Margin Machi'):
+        return """SPOKEN COLLOQUIAL TAMIL (பேச்சுத் தமிழ் — warm, relatable South Indian storytelling):
 - STRICTLY FORBIDDEN: NEVER start with "வணக்கம் நண்பர்களே", "வணக்கம்", "ஹலோ", "Hi friends", or "Welcome to our channel".
-- Speak like a wise, deep-voiced, relatable South Indian Tamil elder brother telling a real-life story from the heart.
+- Speak like a warm, natural, relatable South Indian friend sharing a real-life story from the heart.
 - Use natural spoken Tamil ("நான்", "என் ஃப்ரெண்ட்", "யோசிச்சு பாருங்க...", "உண்மையில என்ன நடந்துச்சுன்னா...", "இங்கதான் நிறைய பேர் ஏமாந்து போறோம்...") mixed naturally with everyday English words ("salary", "EMI", "rent", "SIP", "savings", "lifestyle", "reality", "peace of mind").
-- Use ellipses (...) for deep dramatic vocal pauses.
-- ALWAYS provide "caption_tanglish": clean readable Romanized Tanglish matching "narration" verbatim, preserving ₹ figures (e.g. ₹80,000, ₹1.5 Crore)."""
+- Use ellipses (...) for natural conversational pauses.
+- ALWAYS provide "caption_tanglish": clean readable Romanized Tanglish matching "narration" verbatim, preserving ₹ figures (e.g. ₹80,000, ₹1.5 Crore).
+- CRITICAL FONT RULE: ALL visual card/chart/rule/question/thumbnail fields ("title", "subtitle", "question_text", "rule_detail", "winner_note", "metric_label", "metric_value", "rule_tag", "rule_text", "items[].label") MUST be written strictly in Latin/English/Tanglish + ₹ ONLY (zero Tamil script inside graphic cards — keep Tamil script ONLY in "narration"!)."""
     return """EMOTIONAL FIRST-PERSON YOUTUBE POV STORYTELLING ENGLISH:
 - ZERO "Hi friends" or "Welcome back". Natural conversational storytelling with concrete numbers and ellipses (...).
 - Set "caption_tanglish" to the clean English caption text matching "narration"."""
@@ -68,34 +69,37 @@ SCENE_SCHEMA_HELP = """Each scene object in "scenes" MUST contain ALL of these f
   "emotion": "shocked_hook | pov_emotional | curious_question | dramatic_twist | excited_reveal | wisdom_rule | punchy_outro",
   "narration": "70-95 words of rich, unhurried spoken Tamil storytelling (complete sentences, never abrupt!)",
   "caption_tanglish": "Exact readable Tanglish matching narration with ₹ figures preserved",
-  "comic_prompt_1": "Wide/medium 2D comic panel featuring character(s) from character_bible — describe exact location, lighting, action, emotion. NEVER ask for words/text/numbers on papers or screens!",
-  "comic_prompt_2": "COMPLETELY DIFFERENT close-up/reaction or contrasting location 2D comic panel for the second half of this statement — different camera angle & emotion! ZERO text/words inside image!",
+  "visual_prompt_1": "Opening PHOTOREALISTIC 4K live-action cinematic film shot featuring character(s) from character_bible — describe exact real Indian/global setting, natural lighting, facial expression, action. STRICTLY NO cartoon/comic style, NO text/letters on papers or screens!",
+  "visual_prompt_2": "SECOND COMPLETELY DIFFERENT photorealistic camera angle/location mid-sentence cut (e.g. close-up reaction, bustling street, office desk, apartment window, family dinner) — ZERO text/words inside image!",
+  "visual_prompt_3": "THIRD distinct photorealistic closing B-roll or emotional shot for the end of this statement — ZERO cartoon, ZERO text inside image!",
   "motion_beat": {
     "kind": "question | comparison_chart | expense_meter | rule_reveal",
-    "title": "Short punchy English/Tanglish heading (max 42 chars)",
-    "subtitle": "Short context label (e.g. BURNING QUESTION, REALITY MATH, RULE 01)",
-    "question_text": "Filled if kind==question (punchy relatable question, max 72 chars)",
+    "title": "Short punchy English/Tanglish heading (Latin+₹ ONLY, max 42 chars)",
+    "subtitle": "Short context label (Latin ONLY, e.g. BURNING QUESTION, REALITY MATH, RULE 01)",
+    "question_text": "Filled if kind==question (punchy English/Tanglish question, max 72 chars)",
     "left_label": "Filled if kind==comparison_chart (e.g. Chennai ₹80K)",
     "left_value": 12000,
     "left_display": "₹12,000 / mo",
     "right_label": "Filled if kind==comparison_chart (e.g. Coimbatore ₹45K)",
     "right_value": 21000,
     "right_display": "₹21,000 / mo",
-    "winner_note": "Short verdict pill (e.g. Coimbatore saves 75% MORE every month!)",
+    "higher_is_better": true,
+    "winner_note": "Short verdict pill (Latin+₹ ONLY, e.g. Coimbatore saves 75% MORE every month!)",
     "items": [
       {"label": "Rent & Bills", "value": 24000, "display": "₹24,000", "color": "#ef4444"},
       {"label": "Food & Commute", "value": 16000, "display": "₹16,000", "color": "#f59e0b"},
       {"label": "Lifestyle & EMI", "value": 28000, "display": "₹28,000", "color": "#38bdf8"},
       {"label": "Actual Savings", "value": 12000, "display": "₹12,000", "color": "#10b981"}
     ],
-    "rule_tag": "Filled if kind==rule_reveal (e.g. RULE 01)",
-    "rule_detail": "Filled if kind==rule_reveal (1 crisp practical sentence)"
+    "rule_tag": "Filled if kind==rule_reveal (Latin ONLY, e.g. RULE 01)",
+    "rule_detail": "Filled if kind==rule_reveal (1 crisp practical English/Tanglish sentence, Latin+₹ ONLY!)"
   },
-  "metric_label": "Optional top-right iOS notification card uppercase label (e.g. MONTHLY RENT) or empty string",
+  "metric_label": "Optional top-right card uppercase English label (e.g. MONTHLY RENT) or empty string",
   "metric_value": "Optional bold value (e.g. ₹24,000 / mo) or empty string",
-  "rule_tag": "Optional top-left golden bar card tag (e.g. REALITY CHECK) or empty string",
-  "rule_text": "Optional short takeaway line or empty string",
-  "stock_query": "3 concrete English photographable nouns (e.g. chennai city street traffic)"
+  "rule_tag": "Optional top-left golden card tag (e.g. REALITY CHECK) or empty string",
+  "rule_text": "Optional short English/Tanglish takeaway line or empty string",
+  "stock_query_1": "2-3 concrete English real-video nouns for Beat 1/2 B-roll (e.g. chennai city traffic)",
+  "stock_query_2": "2-3 DIFFERENT concrete English real-video nouns for Beat 3 B-roll (e.g. modern office laptop)"
 }"""
 
 
@@ -197,12 +201,25 @@ def _normalize_scene(sc: dict[str, Any], idx: int, story: NewsStory) -> dict[str
     else:
         sc["caption_tanglish"] = _strip_banned_intros(str(sc["caption_tanglish"]))
     sc["emotion"] = str(sc.get("emotion") or default_emotions[idx % len(default_emotions)])
-    sc["stock_query"] = str(sc.get("stock_query") or "indian street city life").strip()
+    sq1 = str(sc.get("stock_query_1") or sc.get("stock_query") or "indian city street").strip()
+    sq2 = str(sc.get("stock_query_2") or "").strip()
+    if not sq2 or sq2.lower() == sq1.lower():
+        sq2 = "modern office coffee desk" if "city" in sq1.lower() or "street" in sq1.lower() else "sunset city skyline"
+    sc["stock_query"] = sq1
+    sc["stock_query_1"] = sq1
+    sc["stock_query_2"] = sq2
 
-    p1 = str(sc.get("comic_prompt_1") or sc.get("comic_scene_prompt") or sc.get("visual_prompt") or story.title).strip()
-    p2 = str(sc.get("comic_prompt_2") or "").strip()
+    p1 = str(sc.get("visual_prompt_1") or sc.get("comic_prompt_1") or sc.get("comic_scene_prompt") or sc.get("visual_prompt") or story.title).strip()
+    p2 = str(sc.get("visual_prompt_2") or sc.get("comic_prompt_2") or "").strip()
     if not p2 or p2.lower() == p1.lower():
-        p2 = f"Expressive close-up reaction shot showing deep human emotion in the same setting: {p1[:180]}"
+        p2 = f"Cinematic photorealistic close-up human reaction shot in warm natural daylight in the same setting: {p1[:180]}"
+    p3 = str(sc.get("visual_prompt_3") or "").strip()
+    if not p3 or p3.lower() in (p1.lower(), p2.lower()):
+        p3 = f"Wide atmospheric establishing live-action cinema shot showing everyday Indian city life and context for: {sq2}"
+
+    sc["visual_prompt_1"] = p1
+    sc["visual_prompt_2"] = p2
+    sc["visual_prompt_3"] = p3
     sc["comic_prompt_1"] = p1
     sc["comic_prompt_2"] = p2
     sc["comic_scene_prompt"] = p1
@@ -251,9 +268,9 @@ async def _generate_3_act_long_story(story: NewsStory, config: dict[str, Any]) -
     content_mode = config.get("content_mode", "pov_life_finance")
     lang_guide = _lang_instructions(lang)
     niche_hint = (
-        "viral Tamil middle-class POV life, salary, finance & real-life comparison story (POV Panam style)"
+        "viral Tamil middle-class realistic live-action POV life, salary, finance & real-world comparison story"
         if content_mode == "pov_life_finance"
-        else "gripping Tamil 2D graphic-novel science/world explainer story"
+        else "gripping Tamil realistic 4K documentary science & world story"
     )
 
     # --- ACT 1: Metadata + Character Bible + Hook, Setup & Burning Questions (5 scenes) ---
@@ -274,7 +291,7 @@ REQUIREMENTS FOR ACT 1 — WRITE EXACTLY 5 RICH SCENES (scenes 1 to 5, 70-95 wor
 
 Return ONLY valid JSON:
 {{
-  "character_bible": "Detailed visual description of 2 recurring South Indian comic characters (age, skin tone, hair, exact outfits — keep consistent across all 15 scenes!)",
+  "character_bible": "Detailed visual description of 2 recurring modern South Indian characters (exact age, short hair, modern casual outfits like checkered button shirt / polo tee / dark trousers — NO festival silk robes! Keep identical across all 15 scenes!)",
   "youtube_title": "High-CTR Tamil+English viral POV title (max 92 chars)",
   "youtube_description": "Engaging 2-paragraph Tamil story summary + chapter highlights",
   "tags": ["QuantumFacts", "TamilFinance", "POV", "TamilStory", "MoneyLessonsTamil", "PersonalFinanceTamil"],
@@ -382,7 +399,7 @@ Structure of the 6 scenes:
 
 Return ONLY valid JSON:
 {{
-  "character_bible": "Recurring South Indian comic character description",
+  "character_bible": "Recurring realistic South Indian character appearance (age, hair, casual everyday clothes — zero comic/cartoon style)",
   "youtube_title": "High-CTR viral POV title",
   "thumbnail_headline": "Short 4-6 word hook",
   "thumbnail_left_badge": "OPTION A",
@@ -516,7 +533,7 @@ def _fallback_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, 
             "youtube_title": f"{story.title[:78]} | POV",
             "youtube_description": f"{story.title}\n\n{story.summary[:400]}",
             "tags": ["QuantumFacts", "TamilFinance", "POV", "TamilStory", "MoneyLessonsTamil"],
-            "thumbnail_headline": "₹24K vs ₹1.5L — யாரு ஜெயிச்சா?",
+            "thumbnail_headline": "₹24K vs ₹1.5L — Yaaru Winner?",
             "thumbnail_left_badge": "₹24,000 HOMETOWN",
             "thumbnail_right_badge": "₹1.5L DUBAI",
             "short_title": f"{story.title[:70]} #Shorts",

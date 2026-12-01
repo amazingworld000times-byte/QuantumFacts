@@ -16,57 +16,56 @@ logger = logging.getLogger("tamil_studio.tts")
 _GEMINI_TTS_DAILY_EXHAUSTED = False
 
 GEMINI_TTS_VOICES = {
-    # Deep Bass & Rich Male Narrators (Primary!)
-    "Charon", "Fenrir", "Orus", "Iapetus", "Alnilam", "Enceladus", "Umbriel", "Puck",
-    "Achird", "Algieba", "Algenib", "Gacrux", "Rasalgethi", "Sadaltager", "Schedar", "Zubenelgenubi",
-    # Female Narrator options (voice-only)
-    "Aoede", "Kore", "Leda", "Sulafat", "Zephyr", "Callirrhoe", "Autonoe", "Despina",
+    # Natural Conversational Male Narrators
+    "Orus", "Iapetus", "Puck", "Charon", "Achird", "Algieba", "Umbriel", "Enceladus",
+    "Fenrir", "Alnilam", "Algenib", "Gacrux", "Rasalgethi", "Sadaltager", "Schedar", "Zubenelgenubi",
+    # Natural Conversational Female Narrators
+    "Aoede", "Zephyr", "Kore", "Leda", "Sulafat", "Callirrhoe", "Autonoe", "Despina",
 }
 
-# (Gemini expressive cue, rate offset %, pitch offset Hz relative to narrator's base pitch)
+# (Gemini expressive cue, rate offset %, pitch offset Hz relative to narrator's natural base pitch)
 EMOTION_DIRECTIONS: dict[str, tuple[str, int, int]] = {
     "pov_emotional": (
-        "Deep warm South Indian male Tamil storyteller narrating a personal first-person POV life story — "
-        "heartfelt, calm weight, genuine human pauses at '...', NEVER robotic or news-anchor stiff",
+        "Warm, natural everyday South Indian Tamil storyteller narrating a personal first-person POV life story — "
+        "normal human speaking pitch (no artificial deep bass), genuine pauses at '...', clear friendly delivery",
         0,
         0,
     ),
     "shocked_hook": (
-        "Deep resonant Tamil storyteller opening with a gripping cold-open contrast — "
-        "strong intriguing emphasis on numbers and turning points, natural spoken Chennai Tamil cadence",
+        "Engaging energetic Tamil storyteller opening with a gripping real-life contrast hook — "
+        "clear natural conversational voice with bright curiosity on numbers",
         2,
         1,
     ),
     "curious_question": (
-        "Relatable Tamil elder brother talking thoughtfully to a friend — warm curious inflection on questions",
+        "Relatable South Indian friend talking thoughtfully — warm natural inflection on questions, normal tone",
         1,
         1,
     ),
     "dramatic_twist": (
-        "Intense deep-bass Tamil storyteller revealing a painful or shocking reality twist — "
-        "slightly slower pace, lower serious tone, crisp pause before the punchline",
-        -2,
-        -2,
+        "Serious, heartfelt Tamil storyteller revealing a surprising real-life turning point — "
+        "steady natural human pitch with clear emotional weight and pause before the punchline",
+        -1,
+        -1,
     ),
     "excited_reveal": (
-        "Confident engaging Tamil finance & life storyteller revealing real numbers and math clearly — "
-        "dynamic emphasis on rupee figures, warm energy",
+        "Confident, upbeat Tamil finance and life explainer revealing real numbers clearly — "
+        "crisp natural human voice with engaging energy on key figures",
         2,
         1,
     ),
     "investigative_deepdive": (
-        "Smart grounded Tamil explainer breaking down real-world facts with clear natural highs and lows",
+        "Smart approachable Tamil explainer breaking down real-world facts at natural everyday pitch",
         0,
         0,
     ),
     "wisdom_rule": (
-        "Calm, authoritative, wise deep-voiced Tamil mentor sharing practical life & money rules — "
-        "steady resonant delivery with memorable pauses",
+        "Calm, clear, thoughtful Tamil mentor sharing practical life and money rules — natural warm human tone",
         -1,
-        -1,
+        0,
     ),
     "punchy_outro": (
-        "Warm heartfelt Tamil storyteller wrapping up with a thought-provoking question for viewers",
+        "Warm friendly Tamil storyteller wrapping up with a sincere question for viewers",
         1,
         0,
     ),
@@ -79,27 +78,27 @@ def _parse_int_offset(val: str, default: int = 0) -> int:
 
 
 def _format_rate(base_rate: str, delta: int) -> str:
-    val = max(-20, min(25, _parse_int_offset(base_rate, 6) + delta))
+    val = max(-15, min(20, _parse_int_offset(base_rate, 5) + delta))
     return f"{val:+d}%"
 
 
 def _format_pitch(base_pitch: str, delta: int) -> str:
-    val = max(-18, min(10, _parse_int_offset(base_pitch, -8) + delta))
+    # Keep voices strictly natural & normal — clamp near 0Hz so no artificial sub-bass distortion
+    val = max(-3, min(4, _parse_int_offset(base_pitch, 0) + delta))
     return f"{val:+d}Hz"
 
 
-def _build_mastering_filter(bass_boost_db: int = 7, speed_tempo: float = 1.0) -> str:
-    db = max(0, min(12, int(bass_boost_db)))
+def _build_mastering_filter(bass_boost_db: int = 0, speed_tempo: float = 1.0) -> str:
+    """Natural broadcast vocal clarity chain (zero artificial bass boost by default)."""
+    db = max(0, min(6, int(bass_boost_db)))
     parts: list[str] = []
     if abs(speed_tempo - 1.0) > 0.005:
         parts.append(f"atempo={speed_tempo:.2f}")
-    # Keep sub-bass fundamentals down to 55Hz for deep male voice warmth!
-    parts.append("highpass=f=55" if db >= 4 else "highpass=f=80")
+    parts.append("highpass=f=85")
     if db > 0:
-        parts.append(f"equalizer=f=110:width_type=o:width=1.6:g={db}")
-        parts.append(f"equalizer=f=240:width_type=o:width=1.4:g={max(1, db // 3)}")
-    parts.append("equalizer=f=3200:width_type=o:width=1.4:g=2")
-    parts.append("acompressor=threshold=-16dB:ratio=3:attack=8:release=110")
+        parts.append(f"equalizer=f=140:width_type=o:width=1.4:g={db}")
+    parts.append("equalizer=f=3100:width_type=o:width=1.4:g=1.5")
+    parts.append("acompressor=threshold=-16dB:ratio=2.5:attack=10:release=120")
     parts.append("loudnorm=I=-15:TP=-1.5:LRA=8")
     return ",".join(parts)
 
@@ -128,13 +127,13 @@ def probe_media_duration(media_path: Path) -> float:
 async def _synthesize_gemini_tts(
     text: str,
     out_mp3: Path,
-    voice_name: str = "Charon",
+    voice_name: str = "Orus",
     emotion: str = "pov_emotional",
-    modulation_style: str = "pov_deep_storyteller",
+    modulation_style: str = "natural_storyteller",
     voice_style: str = "",
-    bass_boost_db: int = 7,
+    bass_boost_db: int = 0,
 ) -> None:
-    """100% Free Expressive Deep-Bass Tamil Voice via Gemini 2.5 Flash Preview TTS."""
+    """100% Free Expressive Natural Male/Female Tamil Voice via Gemini 2.5 Flash Preview TTS."""
     global _GEMINI_TTS_DAILY_EXHAUSTED
     if _GEMINI_TTS_DAILY_EXHAUSTED:
         raise RuntimeError("Gemini TTS daily free quota already reached")
@@ -142,15 +141,15 @@ async def _synthesize_gemini_tts(
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
 
-    chosen_voice = voice_name if voice_name in GEMINI_TTS_VOICES else "Charon"
+    chosen_voice = voice_name if voice_name in GEMINI_TTS_VOICES else "Orus"
     cue, _, _ = EMOTION_DIRECTIONS.get(emotion, EMOTION_DIRECTIONS["pov_emotional"])
     persona_dir = f"{voice_style}. " if voice_style else ""
     if modulation_style == "suspense_documentary":
-        persona_dir += "Ultra-deep hypnotic cinematic Tamil documentary narrator with dramatic pauses. "
+        persona_dir += "Engaging cinematic Tamil documentary narrator with clear natural voice and dramatic pauses. "
     elif modulation_style == "viral_tamil_explainer":
-        persona_dir += "Punchy engaging Tamil YouTube storyteller (Margin Machi rhythm) with crisp emphasis on numbers. "
+        persona_dir += "Punchy engaging Tamil YouTube storyteller with crisp normal tone and clear emphasis on numbers. "
     else:
-        persona_dir += "Warm, resonant deep-bass South Indian male POV storyteller (POV Panam style). "
+        persona_dir += "Warm, clear, natural South Indian storyteller (everyday human voice, zero artificial deep bass). "
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
     payload = {
@@ -160,7 +159,7 @@ async def _synthesize_gemini_tts(
                     {
                         "text": (
                             f"[Voice direction: {persona_dir}{cue}. Read ONLY the exact Tamil script below with "
-                            f"rich deep human voice, natural conversational pauses at '...' and paragraph breaks, "
+                            f"a crisp, natural everyday human voice at normal speaking pitch, clear pauses at '...' and paragraph breaks, "
                             f"and genuine emotional modulation. Do not add extra words]:\n\n{text}"
                         )
                     }
@@ -292,10 +291,12 @@ async def _synthesize_edge_tts(
     voice: str,
     rate: str,
     pitch: str,
-    bass_boost_db: int = 7,
+    bass_boost_db: int = 0,
 ) -> None:
     raw_mp3 = out_mp3.with_suffix(".raw.mp3")
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
+    safe_rate = _format_rate(rate, 0)
+    safe_pitch = _format_pitch(pitch, 0)
+    communicate = edge_tts.Communicate(text=text, voice=voice, rate=safe_rate, pitch=safe_pitch)
     await communicate.save(str(raw_mp3))
     af_chain = _build_mastering_filter(bass_boost_db=bass_boost_db, speed_tempo=1.0)
     try:
@@ -332,24 +333,24 @@ async def synthesize_scenes_audio_consistent(
     *,
     provider: str = "gemini_tts",
     voice: str = "ta-IN-ValluvarNeural",
-    gemini_voice: str = "Charon",
-    voice_modulation_style: str = "pov_deep_storyteller",
+    gemini_voice: str = "Orus",
+    voice_modulation_style: str = "natural_storyteller",
     voice_style: str = "",
-    rate: str = "+6%",
-    pitch: str = "-8Hz",
-    bass_boost_db: int = 7,
+    rate: str = "+5%",
+    pitch: str = "+0Hz",
+    bass_boost_db: int = 0,
     batch_size: int = 5,
 ) -> list[float]:
     """
-    Synthesizes ALL scenes with ONE SINGLE CONSISTENT DEEP-BASS VOICE from start to finish!
+    Synthesizes ALL scenes with ONE SINGLE CONSISTENT NATURAL VOICE from start to finish!
     - Batches 4-6 scenes into one Gemini Expressive TTS call (respects 3 RPM cap cleanly!)
-    - Applies warm sub-bass studio EQ (110Hz + 240Hz) so the male narrator sounds cinema-grade.
-    - Falls back consistently across all scenes to deep-pitched edge-tts (ta-IN-ValluvarNeural) + sub-bass EQ.
+    - Applies crisp clean studio vocal clarity EQ (no artificial deep bass)
+    - Falls back consistently across all scenes to normal-pitched edge-tts (Valluvar / Pallavi).
     """
     for p in out_paths:
         p.parent.mkdir(parents=True, exist_ok=True)
 
-    # 1. Try Batched Gemini Expressive Deep Bass TTS
+    # 1. Try Batched Gemini Expressive Natural TTS
     if provider == "gemini_tts" and os.getenv("GEMINI_API_KEY", "").strip() and not _GEMINI_TTS_DAILY_EXHAUSTED:
         try:
             all_durs: list[float] = []
@@ -368,7 +369,7 @@ async def synthesize_scenes_audio_consistent(
                 await _synthesize_gemini_tts(
                     combined,
                     batch_mp3,
-                    voice_name=gemini_voice or "Charon",
+                    voice_name=gemini_voice or "Orus",
                     emotion=dominant_emo,
                     modulation_style=voice_modulation_style,
                     voice_style=voice_style,
@@ -377,17 +378,17 @@ async def synthesize_scenes_audio_consistent(
                 durs = _split_batched_audio(batch_mp3, texts, sub_paths)
                 all_durs.extend(durs)
             logger.info(
-                "Synthesized all %d scenes with consistent Gemini Deep-Bass TTS (%s, +%ddB bass, %d call(s))!",
+                "Synthesized all %d scenes with consistent Gemini Natural TTS (%s, bass=%ddB, %d call(s))!",
                 len(scenes), gemini_voice, bass_boost_db, num_batches,
             )
             return all_durs
         except Exception as exc:
             logger.warning(
-                "Batched Gemini TTS unavailable (%s); using consistent deep-bass edge-tts (%s, pitch=%s, +%ddB) across ALL scenes.",
-                exc, voice, pitch, bass_boost_db,
+                "Batched Gemini TTS unavailable (%s); using consistent natural edge-tts (%s, pitch=%s) across ALL scenes.",
+                exc, voice, pitch,
             )
 
-    # 2. Consistent Deep-Bass edge-tts across ALL scenes (never switches speaker mid-video!)
+    # 2. Consistent Natural edge-tts across ALL scenes (never switches speaker mid-video!)
     durs: list[float] = []
     edge_voice = voice if "-" in voice else "ta-IN-ValluvarNeural"
     for sc, out_mp3 in zip(scenes, out_paths):
@@ -420,13 +421,13 @@ async def synthesize_scene_audio(
     *,
     provider: str = "gemini_tts",
     voice: str = "ta-IN-ValluvarNeural",
-    gemini_voice: str = "Charon",
+    gemini_voice: str = "Orus",
     emotion: str = "pov_emotional",
-    voice_modulation_style: str = "pov_deep_storyteller",
+    voice_modulation_style: str = "natural_storyteller",
     voice_style: str = "",
-    rate: str = "+6%",
-    pitch: str = "-8Hz",
-    bass_boost_db: int = 7,
+    rate: str = "+5%",
+    pitch: str = "+0Hz",
+    bass_boost_db: int = 0,
 ) -> float:
     durs = await synthesize_scenes_audio_consistent(
         [{"narration": text, "emotion": emotion}],

@@ -47,14 +47,14 @@ def build_runtime_config(
     return {
         "video_mode": video_mode,
         "content_mode": settings.get("content_mode", "pov_life_finance"),
-        "presentation_style": settings.get("presentation_style", "pov_2d_comic"),
+        "presentation_style": settings.get("presentation_style", "realistic_animated_pov"),
         "caption_style": settings.get("caption_style", "tanglish_karaoke"),
-        "voice_modulation_style": settings.get("voice_modulation_style", "pov_deep_storyteller"),
+        "voice_modulation_style": settings.get("voice_modulation_style", "natural_storyteller"),
         "language": settings.get("language", "ta"),
         "target_long_minutes": int(settings.get("target_long_minutes", 10)),
         "target_short_seconds": int(settings.get("target_short_seconds", 55)),
         "anchor_ratio_percent": 0,
-        "ai_broll_clip_count": int(settings.get("ai_broll_clip_count", 2)),
+        "ai_broll_clip_count": int(settings.get("ai_broll_clip_count", 4)),
         "topic_niche": settings.get("topic_niche", ""),
         "custom_topic": custom_topic,
         "blocked_keywords": settings.get("blocked_keywords", ""),
@@ -71,24 +71,24 @@ def build_runtime_config(
         "gemini_model": settings.get("gemini_model", "gemini-3.1-flash-lite"),
         "groq_model": settings.get("groq_model", "qwen/qwen3.8-27b"),
         "tts_provider": settings.get("tts_provider", "gemini_tts"),
-        "image_provider": settings.get("image_provider", "cloudflare_flux_comic"),
+        "image_provider": settings.get("image_provider", "cloudflare_flux_realistic"),
         "hf_talking_head_space": "",
         "hf_talking_head_api_name": "",
         "hf_video_space": settings.get("hf_video_space", "multimodalart/wan2-1-fast"),
         "hf_video_api_name": settings.get("hf_video_api_name", ""),
         "hf_space_timeout_sec": int(settings.get("hf_space_timeout_sec", 140)),
-        "enable_stock_broll": bool(settings.get("enable_stock_broll", False)),
+        "enable_stock_broll": bool(settings.get("enable_stock_broll", True)),
         "dry_run": bool(dry_run),
         "anchor": {
             "id": anchor["id"],
             "name": anchor["name"],
             "gender": anchor.get("gender", "male"),
             "tts_voice": anchor["tts_voice"],
-            "gemini_voice": anchor.get("gemini_voice", "Charon"),
-            "voice_style": anchor.get("voice_style", "Deep bass male Tamil storyteller"),
+            "gemini_voice": anchor.get("gemini_voice", "Orus"),
+            "voice_style": anchor.get("voice_style", "Natural everyday South Indian Tamil storyteller"),
             "tts_rate": anchor["tts_rate"],
             "tts_pitch": anchor["tts_pitch"],
-            "bass_boost_db": int(anchor.get("bass_boost_db", 7)),
+            "bass_boost_db": int(anchor.get("bass_boost_db", 0)),
             "accent_color": anchor.get("accent_color", "#f5d033"),
         },
     }
@@ -108,8 +108,8 @@ async def dispatch_render_job(
     if content_mode:
         settings["content_mode"] = content_mode
     chosen_mode = video_mode or settings.get("video_mode", "both")
-    chosen_anchor_id = anchor_id or settings.get("selected_anchor_id", "arjun_deep_bass")
-    anchor = get_anchor(chosen_anchor_id) or get_anchor("arjun_deep_bass")
+    chosen_anchor_id = anchor_id or settings.get("selected_anchor_id", "arjun_normal_male")
+    anchor = get_anchor(chosen_anchor_id) or get_anchor("arjun_normal_male") or get_anchor("priya_natural_female")
     if not anchor:
         raise RuntimeError(f"Voice model '{chosen_anchor_id}' not found.")
 

@@ -26,18 +26,18 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "schedule_timezone": "Asia/Kolkata",
     "execution_backend": "github_actions",
 
-    # Video Format & Content (100% Faceless POV Panam 2D Comic Storytelling!)
+    # Video Format & Content (100% Faceless High-Res Realistic Animated POV Storytelling!)
     "video_mode": "both",
-    "content_mode": "pov_life_finance",             # pov_life_finance (POV Panam style!) | world_amazing_comic
-    "presentation_style": "pov_2d_comic",           # pov_2d_comic (100% Faceless 2D Comic + Metric/Rule Cards + Karaoke Captions)
-    "caption_style": "tanglish_karaoke",            # tanglish_karaoke (like POV Panam!) | tamil_karaoke | off
-    "voice_modulation_style": "pov_deep_storyteller",  # pov_deep_storyteller | viral_tamil_explainer | suspense_documentary
+    "content_mode": "pov_life_finance",             # pov_life_finance | world_amazing_realistic
+    "presentation_style": "realistic_animated_pov", # realistic_animated_pov (Multi-clip Realistic HD Video + Animated Motion + Charts + Karaoke Captions)
+    "caption_style": "tanglish_karaoke",            # tanglish_karaoke | tamil_karaoke | off
+    "voice_modulation_style": "natural_storyteller",# natural_storyteller | viral_tamil_explainer | suspense_documentary
     "language": "ta",
     "target_long_minutes": 10,
     "target_short_seconds": 55,
     "anchor_ratio_percent": 0,                      # ZERO anchor video/photo shown on screen! Voice only.
-    "ai_broll_clip_count": 2,                       # Optional 2D comic animation on hero scenes via Wan 2.1 Fast
-    "selected_anchor_id": "arjun_deep_bass",        # Default: Deep Bass Male Voice Narrator!
+    "ai_broll_clip_count": 4,                       # High-res animated AI clips via free HF Wan 2.1 Fast
+    "selected_anchor_id": "arjun_normal_male",      # Default: Natural Normal Male Tamil Storyteller!
     "topic_niche": "Relatable Tamil middle-class money, salary vs abroad/city comparison, real-life economics, career choices, and smart financial lessons told as emotional first-person POV stories",
     "blocked_keywords": "suicide,self-harm,explicit,gambling,crypto scam,medical advice,legal advice",
     "rss_feeds": DEFAULT_RSS_FEEDS,
@@ -49,20 +49,20 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "delete_source_after_upload": True,
     "channel_display_name": "QuantumFacts",
     "default_hashtags": "#QuantumFacts #TamilFinance #POV #TamilStory #MoneyLessonsTamil #SIP",
-    "description_footer": "Subscribe to QuantumFacts (@QuantumFacts0010) for eye-opening Tamil POV life, money & real-world stories!\nDisclaimer: Stories & figures are for educational/entertainment illustration only.\nNote: This video uses AI-generated 2D comic illustrations and AI voice narration.",
+    "description_footer": "Subscribe to QuantumFacts (@QuantumFacts0010) for eye-opening Tamil POV life, money & real-world stories!\nDisclaimer: Stories & figures are for educational/entertainment illustration only.\nNote: This video uses AI-assisted realistic visuals, motion graphics and AI voice narration.",
 
-    # Free AI Providers (High-Volume Zero-Cost 2D Comic Stack)
+    # Free AI Providers (High-Res Realistic Video + Image Stack)
     "llm_primary": "gemini",
     "gemini_model": "gemini-3.1-flash-lite",
     "groq_model": "qwen/qwen3.8-27b",
-    "tts_provider": "gemini_tts",                   # gemini_tts (Deep Bass Male!) | edge_tts (ta-IN-ValluvarNeural Deep Bass)
-    "image_provider": "cloudflare_flux_comic",      # cloudflare_flux_comic (~85 free comic frames/day!) | ai_horde | hf_flux
+    "tts_provider": "gemini_tts",                   # gemini_tts | edge_tts (Valluvar / Pallavi normal voice)
+    "image_provider": "cloudflare_flux_realistic",  # cloudflare_flux_realistic (Native 16:9 & 9:16 4K look) | ai_horde | hf_flux
     "hf_talking_head_space": "",                    # Unused (100% faceless, voice only!)
     "hf_talking_head_api_name": "",
     "hf_video_space": "multimodalart/wan2-1-fast",
     "hf_video_api_name": "",
     "hf_space_timeout_sec": 140,
-    "enable_stock_broll": False,                    # Keep pure consistent 2D Comic aesthetic!
+    "enable_stock_broll": True,                     # Enable real HD Wikimedia/NASA/Pexels/Pixabay video clips per sentence!
 
     # GitHub Repo Config
     "github_owner": env.GITHUB_OWNER or "amazingworld000times-byte",
@@ -71,144 +71,158 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "github_workflow_file": "render_and_upload.yml",
 }
 
-# VOICE-ONLY NARRATOR MODELS (Zero anchor images/photos anywhere! Deep Bass Male models first!)
+# VOICE-ONLY NARRATOR MODELS (Zero anchor images/photos anywhere! Normal Natural Male & Female voices!)
 DEFAULT_ANCHORS: list[dict[str, Any]] = [
     {
-        "id": "arjun_deep_bass",
-        "name": "Arjun — Deep Bass Storyteller (Male)",
-        "tagline": "Rich, resonant deep male bass voice — ideal for POV Panam life & money stories",
+        "id": "arjun_normal_male",
+        "name": "Arjun — Natural Storyteller (Male)",
+        "tagline": "Clear, relatable normal male Tamil voice — ideal for everyday POV life & finance stories",
         "gender": "male",
         "tts_voice": "ta-IN-ValluvarNeural",
-        "gemini_voice": "Charon",
-        "voice_style": "Deep bass resonant South Indian male Tamil storyteller, calm emotional weight, authentic spoken Chennai Tamil POV narration with natural pauses",
-        "tts_rate": "+6%",
-        "tts_pitch": "-8Hz",
-        "bass_boost_db": 7,
+        "gemini_voice": "Orus",
+        "voice_style": "Natural everyday South Indian male Tamil storyteller, clear warm friendly delivery at normal speaking pitch with heartfelt human pauses",
+        "tts_rate": "+5%",
+        "tts_pitch": "+0Hz",
+        "bass_boost_db": 0,
         "portrait_prompt": "",
         "portrait_url": "",
         "video_preview_url": "",
-        "voice_sample_url": "/static/voices/arjun_deep_bass_sample.mp3",
+        "voice_sample_url": "/static/voices/arjun_normal_male_sample.mp3",
         "accent_color": "#f5d033",
         "greeting_tamil": "",
         "is_builtin": 1,
     },
     {
-        "id": "vikram_baritone",
-        "name": "Vikram — Heavy Cinema Baritone (Male)",
-        "tagline": "Ultra-heavy commanding bass baritone — dramatic twists & emotional climax moments",
-        "gender": "male",
-        "tts_voice": "ta-IN-ValluvarNeural",
-        "gemini_voice": "Fenrir",
-        "voice_style": "Heavy commanding cinematic male baritone narrator speaking intense spoken Tamil with dramatic pauses and deep vocal warmth",
-        "tts_rate": "+4%",
-        "tts_pitch": "-11Hz",
-        "bass_boost_db": 9,
-        "portrait_prompt": "",
-        "portrait_url": "",
-        "video_preview_url": "",
-        "voice_sample_url": "/static/voices/vikram_baritone_sample.mp3",
-        "accent_color": "#eab308",
-        "greeting_tamil": "",
-        "is_builtin": 1,
-    },
-    {
-        "id": "karthik_pov",
-        "name": "Karthik — Relatable Elder Brother POV (Male)",
-        "tagline": "Warm grounded male voice — sounds like a close friend sharing a real-life story",
-        "gender": "male",
-        "tts_voice": "ta-IN-ValluvarNeural",
-        "gemini_voice": "Orus",
-        "voice_style": "Warm, honest, relatable South Indian Tamil male friend narrating a personal first-person POV life story with heartfelt emotion",
-        "tts_rate": "+8%",
-        "tts_pitch": "-5Hz",
-        "bass_boost_db": 5,
-        "portrait_prompt": "",
-        "portrait_url": "",
-        "video_preview_url": "",
-        "voice_sample_url": "/static/voices/karthik_pov_sample.mp3",
-        "accent_color": "#f59e0b",
-        "greeting_tamil": "",
-        "is_builtin": 1,
-    },
-    {
-        "id": "siddharth_authority",
-        "name": "Siddharth — Finance & Business Bass (Male)",
-        "tagline": "Crisp, authoritative deep male voice — sharp rupee breakdowns & Margin Machi pace",
+        "id": "karthik_friendly_male",
+        "name": "Karthik — Conversational Brother (Male)",
+        "tagline": "Bright, friendly everyday male voice — sounds like a supportive friend talking over coffee",
         "gender": "male",
         "tts_voice": "ta-IN-ValluvarNeural",
         "gemini_voice": "Iapetus",
-        "voice_style": "Sharp, confident deep-voiced Tamil finance and business explainer with punchy vocal modulation on numbers and key insights",
-        "tts_rate": "+7%",
-        "tts_pitch": "-7Hz",
-        "bass_boost_db": 6,
+        "voice_style": "Warm friendly South Indian Tamil young man narrating a real-life POV story naturally at everyday pitch",
+        "tts_rate": "+6%",
+        "tts_pitch": "+1Hz",
+        "bass_boost_db": 0,
         "portrait_prompt": "",
         "portrait_url": "",
         "video_preview_url": "",
-        "voice_sample_url": "/static/voices/siddharth_authority_sample.mp3",
+        "voice_sample_url": "/static/voices/karthik_friendly_male_sample.mp3",
+        "accent_color": "#38bdf8",
+        "greeting_tamil": "",
+        "is_builtin": 1,
+    },
+    {
+        "id": "siddharth_explainer_male",
+        "name": "Siddharth — Crisp Explainer (Male)",
+        "tagline": "Sharp, energetic normal male voice — clear rupee math, salaries & science breakdowns",
+        "gender": "male",
+        "tts_voice": "ta-IN-ValluvarNeural",
+        "gemini_voice": "Puck",
+        "voice_style": "Crisp energetic South Indian male explainer breaking down real-world numbers and life lessons with natural clarity",
+        "tts_rate": "+6%",
+        "tts_pitch": "+2Hz",
+        "bass_boost_db": 0,
+        "portrait_prompt": "",
+        "portrait_url": "",
+        "video_preview_url": "",
+        "voice_sample_url": "/static/voices/siddharth_explainer_male_sample.mp3",
         "accent_color": "#10b981",
         "greeting_tamil": "",
         "is_builtin": 1,
     },
     {
-        "id": "raghav_suspense",
-        "name": "Raghav — Ultra-Deep Dark Bass (Male)",
-        "tagline": "Sub-bass documentary narrator — mysteries, hidden traps, and shocking revelations",
-        "gender": "male",
-        "tts_voice": "ta-IN-ValluvarNeural",
-        "gemini_voice": "Alnilam",
-        "voice_style": "Ultra-deep hypnotic bass documentary male voice delivering suspenseful Tamil stories with deliberate emotional tension",
-        "tts_rate": "+2%",
-        "tts_pitch": "-13Hz",
-        "bass_boost_db": 10,
+        "id": "priya_natural_female",
+        "name": "Priya — Natural Storyteller (Female)",
+        "tagline": "Warm, expressive normal female Tamil voice — emotional POV stories & everyday finance",
+        "gender": "female",
+        "tts_voice": "ta-IN-PallaviNeural",
+        "gemini_voice": "Aoede",
+        "voice_style": "Warm, natural South Indian female Tamil storyteller narrating emotional real-life POV stories with genuine human warmth",
+        "tts_rate": "+5%",
+        "tts_pitch": "+0Hz",
+        "bass_boost_db": 0,
         "portrait_prompt": "",
         "portrait_url": "",
         "video_preview_url": "",
-        "voice_sample_url": "/static/voices/raghav_suspense_sample.mp3",
-        "accent_color": "#ef4444",
+        "voice_sample_url": "/static/voices/priya_natural_female_sample.mp3",
+        "accent_color": "#a855f7",
         "greeting_tamil": "",
         "is_builtin": 1,
     },
     {
-        "id": "priya_voice",
-        "name": "Priya — Warm Storyteller (Female, Voice Only)",
-        "tagline": "Expressive warm female narration — voice only, zero anchor photo shown",
+        "id": "ananya_energetic_female",
+        "name": "Ananya — Bright Explainer (Female)",
+        "tagline": "Crisp, modern upbeat female voice — engaging hooks, questions & money clarity",
         "gender": "female",
         "tts_voice": "ta-IN-PallaviNeural",
-        "gemini_voice": "Aoede",
-        "voice_style": "Warm, expressive South Indian female Tamil storyteller narrating emotional real-life POV stories naturally",
+        "gemini_voice": "Zephyr",
+        "voice_style": "Bright confident modern South Indian female presenter explaining practical Tamil finance and science clearly",
         "tts_rate": "+6%",
-        "tts_pitch": "-2Hz",
-        "bass_boost_db": 2,
+        "tts_pitch": "+2Hz",
+        "bass_boost_db": 0,
         "portrait_prompt": "",
         "portrait_url": "",
         "video_preview_url": "",
-        "voice_sample_url": "/static/voices/priya_voice_sample.mp3",
-        "accent_color": "#a855f7",
+        "voice_sample_url": "/static/voices/ananya_energetic_female_sample.mp3",
+        "accent_color": "#ec4899",
+        "greeting_tamil": "",
+        "is_builtin": 1,
+    },
+    {
+        "id": "divya_warm_female",
+        "name": "Divya — Calm Documentary (Female)",
+        "tagline": "Steady, thoughtful female host — deep-dive explanations & memorable golden rules",
+        "gender": "female",
+        "tts_voice": "ta-IN-PallaviNeural",
+        "gemini_voice": "Kore",
+        "voice_style": "Calm composed South Indian female documentary narrator speaking spoken Tamil naturally with clear emphasis",
+        "tts_rate": "+3%",
+        "tts_pitch": "+0Hz",
+        "bass_boost_db": 0,
+        "portrait_prompt": "",
+        "portrait_url": "",
+        "video_preview_url": "",
+        "voice_sample_url": "/static/voices/divya_warm_female_sample.mp3",
+        "accent_color": "#f59e0b",
         "greeting_tamil": "",
         "is_builtin": 1,
     },
 ]
 
-LEGACY_OLD_VISUAL_ANCHOR_IDS = ("priya_studio", "ananya_desk", "kavya_tech", "meera_docs")
+LEGACY_OLD_VISUAL_ANCHOR_IDS = (
+    "priya_studio", "ananya_desk", "kavya_tech", "meera_docs",
+    "arjun_deep_bass", "vikram_baritone", "karthik_pov", "siddharth_authority", "raghav_suspense", "priya_voice",
+)
 
 LEGACY_SETTING_MIGRATIONS = {
     "selected_anchor_id": {
-        "priya_studio": "arjun_deep_bass",
-        "ananya_desk": "vikram_baritone",
-        "kavya_tech": "siddharth_authority",
-        "meera_docs": "raghav_suspense",
+        "priya_studio": "priya_natural_female",
+        "ananya_desk": "ananya_energetic_female",
+        "kavya_tech": "divya_warm_female",
+        "meera_docs": "priya_natural_female",
+        "arjun_deep_bass": "arjun_normal_male",
+        "vikram_baritone": "karthik_friendly_male",
+        "karthik_pov": "karthik_friendly_male",
+        "siddharth_authority": "siddharth_explainer_male",
+        "raghav_suspense": "arjun_normal_male",
+        "priya_voice": "priya_natural_female",
     },
     "presentation_style": {
-        "cinematic_explainer": "pov_2d_comic",
-        "hd_anchor_hook": "pov_2d_comic",
-        "hd_anchor_mixed": "pov_2d_comic",
+        "cinematic_explainer": "realistic_animated_pov",
+        "hd_anchor_hook": "realistic_animated_pov",
+        "hd_anchor_mixed": "realistic_animated_pov",
+        "pov_2d_comic": "realistic_animated_pov",
+    },
+    "content_mode": {
+        "world_amazing_comic": "world_amazing_realistic",
     },
     "voice_modulation_style": {
-        "viral_tamil_explainer": "pov_deep_storyteller",
+        "pov_deep_storyteller": "natural_storyteller",
     },
     "image_provider": {
-        "cloudflare_flux": "cloudflare_flux_comic",
-        "cloudflare_lucid": "cloudflare_flux_comic",
+        "cloudflare_flux": "cloudflare_flux_realistic",
+        "cloudflare_lucid": "cloudflare_flux_realistic",
+        "cloudflare_flux_comic": "cloudflare_flux_realistic",
     },
     "hf_talking_head_space": {
         "TMElyralab/MuseTalk": "",
@@ -264,11 +278,11 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 tagline TEXT NOT NULL DEFAULT '',
                 gender TEXT NOT NULL DEFAULT 'male',
                 tts_voice TEXT NOT NULL DEFAULT 'ta-IN-ValluvarNeural',
-                gemini_voice TEXT NOT NULL DEFAULT 'Charon',
-                voice_style TEXT NOT NULL DEFAULT 'Deep bass male Tamil storyteller',
-                tts_rate TEXT NOT NULL DEFAULT '+6%',
-                tts_pitch TEXT NOT NULL DEFAULT '-8Hz',
-                bass_boost_db INTEGER NOT NULL DEFAULT 7,
+                gemini_voice TEXT NOT NULL DEFAULT 'Orus',
+                voice_style TEXT NOT NULL DEFAULT 'Natural everyday South Indian male Tamil storyteller',
+                tts_rate TEXT NOT NULL DEFAULT '+5%',
+                tts_pitch TEXT NOT NULL DEFAULT '+0Hz',
+                bass_boost_db INTEGER NOT NULL DEFAULT 0,
                 portrait_prompt TEXT NOT NULL DEFAULT '',
                 portrait_url TEXT NOT NULL DEFAULT '',
                 video_preview_url TEXT NOT NULL DEFAULT '',
@@ -320,15 +334,15 @@ def init_db(db_path: Path = DB_PATH) -> None:
 
         # Safe schema migration for existing GCP VM SQLite databases
         _ensure_column(conn, "anchors", "gender", "TEXT NOT NULL DEFAULT 'male'")
-        _ensure_column(conn, "anchors", "gemini_voice", "TEXT NOT NULL DEFAULT 'Charon'")
-        _ensure_column(conn, "anchors", "voice_style", "TEXT NOT NULL DEFAULT 'Deep bass male Tamil storyteller'")
-        _ensure_column(conn, "anchors", "bass_boost_db", "INTEGER NOT NULL DEFAULT 7")
+        _ensure_column(conn, "anchors", "gemini_voice", "TEXT NOT NULL DEFAULT 'Orus'")
+        _ensure_column(conn, "anchors", "voice_style", "TEXT NOT NULL DEFAULT 'Natural Tamil storyteller'")
+        _ensure_column(conn, "anchors", "bass_boost_db", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "anchors", "video_preview_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "anchors", "voice_sample_url", "TEXT NOT NULL DEFAULT ''")
 
-        # Remove legacy visual-anchor built-in rows and strip any anchor images everywhere!
+        # Remove legacy visual-anchor and old deep-bass built-in rows and strip any anchor images everywhere!
         for old_id in LEGACY_OLD_VISUAL_ANCHOR_IDS:
-            conn.execute("DELETE FROM anchors WHERE id = ? AND is_builtin = 1", (old_id,))
+            conn.execute("DELETE FROM anchors WHERE id = ?", (old_id,))
         conn.execute("UPDATE anchors SET portrait_url = '', video_preview_url = ''")
 
         now = utcnow_iso()
@@ -338,6 +352,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 (key, json.dumps(val, ensure_ascii=False), now),
             )
 
+        upgraded_from_comic = False
         for key, replacements in LEGACY_SETTING_MIGRATIONS.items():
             row = conn.execute("SELECT value_json FROM settings WHERE key = ?", (key,)).fetchone()
             if row:
@@ -346,10 +361,18 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 except Exception:
                     cur_val = row["value_json"]
                 if cur_val in replacements:
+                    if key == "presentation_style":
+                        upgraded_from_comic = True
                     conn.execute(
                         "UPDATE settings SET value_json = ?, updated_at = ? WHERE key = ?",
                         (json.dumps(replacements[cur_val], ensure_ascii=False), now, key),
                     )
+        if upgraded_from_comic:
+            for k_up, v_up in (("enable_stock_broll", True), ("ai_broll_clip_count", 4)):
+                conn.execute(
+                    "UPDATE settings SET value_json = ?, updated_at = ? WHERE key = ?",
+                    (json.dumps(v_up), now, k_up),
+                )
 
         for anchor in DEFAULT_ANCHORS:
             conn.execute(
@@ -454,11 +477,11 @@ def upsert_anchor(anchor: dict[str, Any], db_path: Path = DB_PATH) -> dict[str, 
                 anchor.get("tagline", ""),
                 anchor.get("gender", "male"),
                 anchor.get("tts_voice", "ta-IN-ValluvarNeural"),
-                anchor.get("gemini_voice", "Charon"),
-                anchor.get("voice_style", "Deep bass male Tamil storyteller"),
-                anchor.get("tts_rate", "+6%"),
-                anchor.get("tts_pitch", "-8Hz"),
-                int(anchor.get("bass_boost_db", 7)),
+                anchor.get("gemini_voice", "Orus"),
+                anchor.get("voice_style", "Natural South Indian Tamil storyteller"),
+                anchor.get("tts_rate", "+5%"),
+                anchor.get("tts_pitch", "+0Hz"),
+                int(anchor.get("bass_boost_db", 0)),
                 anchor.get("voice_sample_url", ""),
                 anchor.get("accent_color", "#f5d033"),
                 int(anchor.get("is_builtin", 0)),
@@ -489,7 +512,7 @@ def create_job(job: dict[str, Any], db_path: Path = DB_PATH) -> dict[str, Any]:
                 job.get("trigger_source", "manual"),
                 job.get("backend", "github_actions"),
                 job.get("video_mode", "both"),
-                job.get("anchor_id", "arjun_deep_bass"),
+                job.get("anchor_id", "arjun_normal_male"),
                 job.get("custom_topic", ""),
                 int(bool(job.get("dry_run", False))),
                 job.get("status", "queued"),

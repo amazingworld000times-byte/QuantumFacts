@@ -14,7 +14,7 @@ on:
       anchor_id:
         description: "Voice model ID (voice only — zero anchor image)"
         required: false
-        default: "arjun_deep_bass"
+        default: "arjun_normal_male"
       dry_run:
         description: "Dry run without YouTube upload (true | false)"
         required: false
@@ -41,10 +41,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install FFmpeg, Tamil Noto Fonts & HarfBuzz/Raqm Text Shaping
+      - name: Install FFmpeg, Tamil & Latin Noto/DejaVu Fonts & Text Shaping
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-noto-core fonts-noto-extra libraqm0 libharfbuzz0b libfribidi0
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core fonts-noto-extra fonts-dejavu-core fonts-liberation fonts-lohit-taml fontconfig libraqm0 libharfbuzz0b libfribidi0
+          sudo fc-cache -fv > /dev/null 2>&1 || true
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -89,7 +90,7 @@ jobs:
           cfg["dry_run"] = os.environ.get("INPUT_DRY_RUN", "false").lower() == "true"
           cfg["custom_topic"] = os.environ.get("INPUT_CUSTOM_TOPIC", "")
           cfg["rss_feeds"] = [f["url"] for f in DEFAULT_SETTINGS["rss_feeds"] if f["enabled"]]
-          anchor_id = os.environ.get("INPUT_ANCHOR_ID") or "arjun_deep_bass"
+          anchor_id = os.environ.get("INPUT_ANCHOR_ID") or "arjun_normal_male"
           anchor = next((a for a in DEFAULT_ANCHORS if a["id"] == anchor_id), DEFAULT_ANCHORS[0])
           cfg["anchor"] = anchor
           with open("/tmp/job_config.json", "w", encoding="utf-8") as f:

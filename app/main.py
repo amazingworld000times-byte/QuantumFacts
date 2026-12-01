@@ -89,7 +89,7 @@ async def lifespan(_app: FastAPI):
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="QuantumFacts — Tamil 2D Comic POV Studio", lifespan=lifespan)
+app = FastAPI(title="QuantumFacts — Tamil Realistic POV Video Studio", lifespan=lifespan)
 
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "app" / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "app" / "templates"))

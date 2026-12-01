@@ -187,7 +187,7 @@ function playVoiceSample(url, btnEl) {
   const audio = new Audio(url);
   ACTIVE_AUDIO = audio;
   ACTIVE_BTN = btnEl;
-  btnEl.textContent = "⏹️ Playing Deep Bass Sample (Click to Stop)";
+  btnEl.textContent = "⏹️ Playing Voice Sample (Click to Stop)";
   audio.onended = () => {
     btnEl.textContent = "🔊 Play Tamil Voice Sample";
     ACTIVE_AUDIO = null;
@@ -220,14 +220,14 @@ function renderVoiceModels() {
     .map((a) => {
       const selected = a.id === settings.selected_anchor_id;
       const isMale = (a.gender || "male").toLowerCase() === "male";
-      const bassDb = Number(a.bass_boost_db ?? 7);
+      const bassDb = Number(a.bass_boost_db ?? 0);
       const accent = a.accent_color || "#f5d033";
       return `
         <div class="anchor-card glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 border-l-4 ${selected ? "selected ring-1 ring-amber-400/50" : ""}" style="border-left-color:${escapeHtml(accent)}">
           <div class="space-y-2.5">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] px-2.5 py-0.5 rounded-full font-bold tracking-wide ${isMale ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "bg-purple-500/20 text-purple-300 border border-purple-500/30"}">
-                🎙️ ${isMale ? "MALE • DEEP BASS" : "FEMALE • VOICE ONLY"} ${bassDb > 0 ? `+${bassDb}dB` : ""}
+              <span class="text-[11px] px-2.5 py-0.5 rounded-full font-bold tracking-wide ${isMale ? "bg-sky-500/20 text-sky-300 border border-sky-500/30" : "bg-purple-500/20 text-purple-300 border border-purple-500/30"}">
+                🎙️ ${isMale ? "MALE • NATURAL VOICE" : "FEMALE • NATURAL VOICE"} ${bassDb > 0 ? `+${bassDb}dB` : ""}
               </span>
               ${selected ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600/95 text-white font-bold">✓ ACTIVE</span>' : ""}
             </div>
@@ -238,9 +238,9 @@ function renderVoiceModels() {
             </div>
 
             <div class="rounded-xl bg-slate-900/75 border border-slate-800 px-3 py-2 text-[11px] font-mono text-slate-300 flex flex-wrap gap-x-3 gap-y-1">
-              <span>Gemini: <strong class="text-amber-300">${escapeHtml(a.gemini_voice || "Charon")}</strong></span>
-              <span>Pitch: <strong>${escapeHtml(a.tts_pitch || "-8Hz")}</strong></span>
-              <span>Rate: <strong>${escapeHtml(a.tts_rate || "+6%")}</strong></span>
+              <span>Gemini: <strong class="text-amber-300">${escapeHtml(a.gemini_voice || "Orus")}</strong></span>
+              <span>Pitch: <strong>${escapeHtml(a.tts_pitch || "+0Hz")}</strong></span>
+              <span>Rate: <strong>${escapeHtml(a.tts_rate || "+5%")}</strong></span>
             </div>
 
             ${
@@ -273,14 +273,14 @@ function renderSettingsForms() {
   setVal("set-video-mode", s.video_mode || "both");
   setVal("set-content-mode", s.content_mode || "pov_life_finance");
   setVal("set-caption-style", s.caption_style || "tanglish_karaoke");
-  setVal("set-voice-modulation", s.voice_modulation_style || "pov_deep_storyteller");
+  setVal("set-voice-modulation", s.voice_modulation_style || "natural_storyteller");
   setVal("set-execution-backend", s.execution_backend || "github_actions");
   setVal("set-language", s.language || "ta");
 
   setVal("set-long-min", s.target_long_minutes || 10);
   setText("lbl-long-min", s.target_long_minutes || 10);
-  setVal("set-broll-count", s.ai_broll_clip_count ?? 2);
-  setText("lbl-broll-count", s.ai_broll_clip_count ?? 2);
+  setVal("set-broll-count", s.ai_broll_clip_count ?? 4);
+  setText("lbl-broll-count", s.ai_broll_clip_count ?? 4);
 
   setVal("set-topic-niche", s.topic_niche || "");
   setVal("set-blocked-keywords", s.blocked_keywords || "");
@@ -320,7 +320,7 @@ function renderSettingsForms() {
   setVal("set-gemini-model", s.gemini_model || "gemini-3.1-flash-lite");
   setVal("set-groq-model", s.groq_model || "qwen/qwen3.8-27b");
   setVal("set-tts-provider", s.tts_provider || "gemini_tts");
-  setVal("set-image-provider", s.image_provider || "cloudflare_flux_comic");
+  setVal("set-image-provider", s.image_provider || "cloudflare_flux_realistic");
   setVal("set-hf-video-space", s.hf_video_space || "multimodalart/wan2-1-fast");
   setVal("set-hf-timeout", s.hf_space_timeout_sec || 140);
 }
@@ -378,18 +378,18 @@ function openAnchorEditor(id = "") {
   const editor = byId("anchor-editor");
   if (!editor) return;
   const existing = (STATE.anchors || []).find((a) => a.id === id);
-  setText("anchor-editor-title", existing ? `Customize Voice: ${existing.name}` : "Add New Deep Bass Voice Model");
+  setText("anchor-editor-title", existing ? `Customize Voice: ${existing.name}` : "Add New Natural Voice Model");
   setVal("edit-anchor-id", existing ? existing.id : "");
   setVal("edit-anchor-name", existing ? existing.name : "");
   setVal("edit-anchor-gender", existing ? (existing.gender || "male") : "male");
   setVal("edit-anchor-tagline", existing ? existing.tagline : "");
-  setVal("edit-anchor-gemini-voice", existing ? (existing.gemini_voice || "Charon") : "Charon");
+  setVal("edit-anchor-gemini-voice", existing ? (existing.gemini_voice || "Orus") : "Orus");
   setVal("edit-anchor-voice", existing ? existing.tts_voice : "ta-IN-ValluvarNeural");
-  setVal("edit-anchor-bass", existing ? Number(existing.bass_boost_db ?? 7) : 7);
-  setVal("edit-anchor-style", existing ? (existing.voice_style || "") : "Deep bass resonant South Indian male Tamil storyteller");
+  setVal("edit-anchor-bass", existing ? Number(existing.bass_boost_db ?? 0) : 0);
+  setVal("edit-anchor-style", existing ? (existing.voice_style || "") : "Natural everyday South Indian Tamil storyteller");
   setVal("edit-anchor-color", existing ? existing.accent_color : "#f5d033");
-  setVal("edit-anchor-rate", existing ? existing.tts_rate : "+6%");
-  setVal("edit-anchor-pitch", existing ? existing.tts_pitch : "-8Hz");
+  setVal("edit-anchor-rate", existing ? existing.tts_rate : "+5%");
+  setVal("edit-anchor-pitch", existing ? existing.tts_pitch : "+0Hz");
   editor.classList.remove("hidden");
   editor.scrollIntoView({ behavior: "smooth" });
 }
@@ -450,7 +450,7 @@ document.addEventListener("DOMContentLoaded", () => {
         body: JSON.stringify({
           content_mode: byId("run-content-mode")?.value || "pov_life_finance",
           video_mode: byId("run-video-mode")?.value || "both",
-          anchor_id: byId("run-anchor-id")?.value || "arjun_deep_bass",
+          anchor_id: byId("run-anchor-id")?.value || "arjun_normal_male",
           backend: byId("run-backend")?.value || "github_actions",
           custom_topic: (byId("run-custom-topic")?.value || "").trim(),
           dry_run: !!byId("run-dry-run")?.checked,
@@ -472,13 +472,13 @@ document.addEventListener("DOMContentLoaded", () => {
           name: byId("edit-anchor-name")?.value || "",
           gender: byId("edit-anchor-gender")?.value || "male",
           tagline: byId("edit-anchor-tagline")?.value || "",
-          gemini_voice: byId("edit-anchor-gemini-voice")?.value || "Charon",
+          gemini_voice: byId("edit-anchor-gemini-voice")?.value || "Orus",
           voice_style: byId("edit-anchor-style")?.value || "",
           tts_voice: byId("edit-anchor-voice")?.value || "ta-IN-ValluvarNeural",
-          bass_boost_db: Number(byId("edit-anchor-bass")?.value || 7),
+          bass_boost_db: Number(byId("edit-anchor-bass")?.value ?? 0),
           accent_color: byId("edit-anchor-color")?.value || "#f5d033",
-          tts_rate: byId("edit-anchor-rate")?.value || "+6%",
-          tts_pitch: byId("edit-anchor-pitch")?.value || "-8Hz",
+          tts_rate: byId("edit-anchor-rate")?.value || "+5%",
+          tts_pitch: byId("edit-anchor-pitch")?.value || "+0Hz",
         }),
       });
       byId("anchor-editor")?.classList.add("hidden");
