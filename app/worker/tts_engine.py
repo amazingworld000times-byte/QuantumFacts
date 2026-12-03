@@ -13,7 +13,15 @@ import edge_tts
 import httpx
 
 logger = logging.getLogger("tamil_studio.tts")
-_GEMINI_TTS_DAILY_EXHAUSTED = False
+
+# 4 independent Gemini Expressive TTS models (each has its own free daily quota!)
+GEMINI_TTS_MODELS = [
+    "gemini-2.5-flash-preview-tts",
+    "gemini-3.1-flash-tts-preview",
+    "gemini-3.8-flash-tts",
+    "gemini-3.8-flash-lite-tts",
+]
+_EXHAUSTED_TTS_MODELS: set[str] = set()
 
 GEMINI_TTS_VOICES = {
     # Natural Conversational Male Narrators
@@ -132,11 +140,16 @@ async def _synthesize_gemini_tts(
     modulation_style: str = "natural_storyteller",
     voice_style: str = "",
     bass_boost_db: int = 0,
-) -> None:
-    """100% Free Expressive Natural Male/Female Tamil Voice via Gemini 2.5 Flash Preview TTS."""
-    global _GEMINI_TTS_DAILY_EXHAUSTED
-    if _GEMINI_TTS_DAILY_EXHAUSTED:
-        raise RuntimeError("Gemini TTS daily free quota already reached")
+) -> str:
+    """
+    100% Free Expressive Natural Male/Female Tamil Voice via Gemini Multi-Model TTS Pool:
+      Rotates automatically across gemini-2.5-flash-preview-tts -> gemini-3.1-flash-tts-preview ->
+      gemini-3.8-flash-tts -> gemini-3.8-flash-lite-tts so Short NEVER drops to robotic edge-tts!
+      Handles both raw L16 PCM and RIFF WAV responses cleanly with natural 1.00x tempo.
+    """
+    available_models = [m for m in GEMINI_TTS_MODELS if m not in _EXHAUSTED_TTS_MODELS]
+    if not available_models:
+        raise RuntimeError("All Gemini TTS models reached daily free quota")
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
@@ -145,13 +158,12 @@ async def _synthesize_gemini_tts(
     cue, _, _ = EMOTION_DIRECTIONS.get(emotion, EMOTION_DIRECTIONS["pov_emotional"])
     persona_dir = f"{voice_style}. " if voice_style else ""
     if modulation_style == "suspense_documentary":
-        persona_dir += "Engaging cinematic Tamil documentary narrator with clear natural voice and dramatic pauses. "
+        persona_dir += "Engaging cinematic Tamil documentary narrator with clear natural voice and calm pauses. "
     elif modulation_style == "viral_tamil_explainer":
-        persona_dir += "Punchy engaging Tamil YouTube storyteller with crisp normal tone and clear emphasis on numbers. "
+        persona_dir += "Clear engaging Tamil YouTube storyteller with natural normal tone and crisp emphasis on numbers. "
     else:
         persona_dir += "Warm, clear, natural South Indian storyteller (everyday human voice, zero artificial deep bass). "
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
     payload = {
         "contents": [
             {
@@ -159,8 +171,9 @@ async def _synthesize_gemini_tts(
                     {
                         "text": (
                             f"[Voice direction: {persona_dir}{cue}. Read ONLY the exact Tamil script below with "
-                            f"a crisp, natural everyday human voice at normal speaking pitch, clear pauses at '...' and paragraph breaks, "
-                            f"and genuine emotional modulation. Do not add extra words]:\n\n{text}"
+                            f"a steady, crisp, natural everyday human voice at normal speaking pitch and speed, "
+                            f"natural pauses at '...' and paragraph breaks, zero exaggerated shouting or robotic pitch shifts. "
+                            f"Do not add extra words]:\n\n{text}"
                         )
                     }
                 ]
@@ -174,54 +187,60 @@ async def _synthesize_gemini_tts(
         },
     }
 
-    af_chain = _build_mastering_filter(bass_boost_db=bass_boost_db, speed_tempo=1.03)
+    af_chain = _build_mastering_filter(bass_boost_db=bass_boost_db, speed_tempo=1.0)
     last_err: Exception | None = None
     async with httpx.AsyncClient(timeout=95.0) as client:
-        for attempt in range(3):
-            try:
-                resp = await client.post(url, json=payload)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    inline = data["candidates"][0]["content"]["parts"][0]["inlineData"]
-                    pcm_bytes = base64.b64decode(inline["data"])
-                    tmp_pcm = out_mp3.with_suffix(".pcm")
-                    tmp_pcm.write_bytes(pcm_bytes)
-                    try:
-                        subprocess.run(
-                            [
-                                "ffmpeg", "-y",
-                                "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(tmp_pcm),
-                                "-af", af_chain,
-                                "-ar", "48000", "-ac", "2", "-b:a", "160k",
-                                str(out_mp3),
-                            ],
-                            check=True,
-                            capture_output=True,
-                            timeout=60,
-                        )
-                    finally:
-                        tmp_pcm.unlink(missing_ok=True)
-                    return
-                if resp.status_code == 429:
-                    low = resp.text.lower()
-                    if "perday" in low or "daily" in low or "limit: 0" in low:
-                        _GEMINI_TTS_DAILY_EXHAUSTED = True
-                        raise RuntimeError("Gemini TTS daily free quota exhausted")
-                    last_err = RuntimeError(f"Gemini TTS 429 RPM limit: {resp.text[:160]}")
-                    await asyncio.sleep(22.0)
-                    continue
-                if resp.status_code in (500, 503):
-                    last_err = RuntimeError(f"Gemini TTS HTTP {resp.status_code}: {resp.text[:160]}")
-                    await asyncio.sleep(3.0 * (attempt + 1))
-                    continue
-                raise RuntimeError(f"Gemini TTS HTTP {resp.status_code}: {resp.text[:200]}")
-            except Exception as exc:
-                last_err = exc
-                if _GEMINI_TTS_DAILY_EXHAUSTED:
+        for mdl in available_models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}"
+            for attempt in range(2):
+                try:
+                    resp = await client.post(url, json=payload)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        inline = data["candidates"][0]["content"]["parts"][0]["inlineData"]
+                        raw_bytes = base64.b64decode(inline["data"])
+                        mime = str(inline.get("mimeType") or "").lower()
+                        is_wav = ("wav" in mime) or (raw_bytes[:4] == b"RIFF")
+                        tmp_in = out_mp3.with_suffix(".wav" if is_wav else ".pcm")
+                        tmp_in.write_bytes(raw_bytes)
+                        try:
+                            inp_args = ["-i", str(tmp_in)] if is_wav else ["-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(tmp_in)]
+                            subprocess.run(
+                                [
+                                    "ffmpeg", "-y",
+                                    *inp_args,
+                                    "-af", af_chain,
+                                    "-ar", "48000", "-ac", "2", "-b:a", "160k",
+                                    str(out_mp3),
+                                ],
+                                check=True,
+                                capture_output=True,
+                                timeout=60,
+                            )
+                        finally:
+                            tmp_in.unlink(missing_ok=True)
+                        return mdl
+                    if resp.status_code == 429:
+                        low = resp.text.lower()
+                        if "perday" in low or "daily" in low or "limit: 0" in low:
+                            _EXHAUSTED_TTS_MODELS.add(mdl)
+                            logger.info("Gemini TTS model '%s' hit daily limit; rotating to next free Gemini TTS model...", mdl)
+                            last_err = RuntimeError(f"{mdl} daily free quota exhausted")
+                            break
+                        last_err = RuntimeError(f"{mdl} 429 RPM limit: {resp.text[:140]}")
+                        # Try next Gemini TTS model right away on RPM before sleeping!
+                        break
+                    if resp.status_code in (500, 503):
+                        last_err = RuntimeError(f"{mdl} HTTP {resp.status_code}: {resp.text[:140]}")
+                        await asyncio.sleep(2.5 * (attempt + 1))
+                        continue
+                    last_err = RuntimeError(f"{mdl} HTTP {resp.status_code}: {resp.text[:160]}")
                     break
-                if attempt < 2:
-                    await asyncio.sleep(3.0 * (attempt + 1))
-    raise RuntimeError(f"Gemini TTS failed: {last_err}")
+                except Exception as exc:
+                    last_err = exc
+                    if attempt == 0:
+                        await asyncio.sleep(2.0)
+    raise RuntimeError(f"Gemini TTS failed across all models: {last_err}")
 
 
 def _detect_silence_midpoints(audio_path: Path) -> list[float]:
@@ -350,14 +369,15 @@ async def synthesize_scenes_audio_consistent(
     for p in out_paths:
         p.parent.mkdir(parents=True, exist_ok=True)
 
-    # 1. Try Batched Gemini Expressive Natural TTS
-    if provider == "gemini_tts" and os.getenv("GEMINI_API_KEY", "").strip() and not _GEMINI_TTS_DAILY_EXHAUSTED:
+    # 1. Try Batched Gemini Expressive Natural TTS (auto-rotates across 4 free Gemini TTS models!)
+    if provider == "gemini_tts" and os.getenv("GEMINI_API_KEY", "").strip() and len(_EXHAUSTED_TTS_MODELS) < len(GEMINI_TTS_MODELS):
         try:
             all_durs: list[float] = []
+            used_models: list[str] = []
             num_batches = (len(scenes) + batch_size - 1) // batch_size
             for b_idx in range(num_batches):
                 if b_idx > 0:
-                    await asyncio.sleep(21.0)
+                    await asyncio.sleep(12.0)
                 start = b_idx * batch_size
                 end = min(len(scenes), start + batch_size)
                 sub_scenes = scenes[start:end]
@@ -365,8 +385,9 @@ async def synthesize_scenes_audio_consistent(
                 texts = [" ".join(str(s.get("narration", "")).split()).strip() for s in sub_scenes]
                 combined = "\n\n...\n\n".join(texts)
                 batch_mp3 = sub_paths[0].with_name(f"batch_{b_idx:02d}_{sub_paths[0].name}")
-                dominant_emo = sub_scenes[0].get("emotion", "pov_emotional")
-                await _synthesize_gemini_tts(
+                # Keep multi-scene batches smoothly conversational (avoid forcing 'shocked_hook' over entire Short!)
+                dominant_emo = "pov_emotional" if len(sub_scenes) > 1 else sub_scenes[0].get("emotion", "pov_emotional")
+                used_mdl = await _synthesize_gemini_tts(
                     combined,
                     batch_mp3,
                     voice_name=gemini_voice or "Orus",
@@ -375,36 +396,34 @@ async def synthesize_scenes_audio_consistent(
                     voice_style=voice_style,
                     bass_boost_db=bass_boost_db,
                 )
+                used_models.append(used_mdl)
                 durs = _split_batched_audio(batch_mp3, texts, sub_paths)
                 all_durs.extend(durs)
             logger.info(
-                "Synthesized all %d scenes with consistent Gemini Natural TTS (%s, bass=%ddB, %d call(s))!",
-                len(scenes), gemini_voice, bass_boost_db, num_batches,
+                "Synthesized all %d scenes with consistent Gemini Natural TTS (%s via %s, bass=%ddB, %d call(s))!",
+                len(scenes), gemini_voice, ",".join(dict.fromkeys(used_models)), bass_boost_db, num_batches,
             )
             return all_durs
         except Exception as exc:
             logger.warning(
-                "Batched Gemini TTS unavailable (%s); using consistent natural edge-tts (%s, pitch=%s) across ALL scenes.",
+                "Batched Gemini TTS unavailable (%s); using steady natural edge-tts (%s, pitch=%s) across ALL scenes.",
                 exc, voice, pitch,
             )
 
-    # 2. Consistent Natural edge-tts across ALL scenes (never switches speaker mid-video!)
+    # 2. Steady Natural edge-tts fallback (ZERO artificial per-scene pitch/rate distortion!)
     durs: list[float] = []
     edge_voice = voice if "-" in voice else "ta-IN-ValluvarNeural"
+    steady_rate = _format_rate(rate, 0)
+    steady_pitch = _format_pitch(pitch, 0)
     for sc, out_mp3 in zip(scenes, out_paths):
         clean_text = " ".join(str(sc.get("narration", "")).split()).strip()
         if not clean_text:
             _generate_silent_fallback(out_mp3, 2.0)
             durs.append(2.0)
             continue
-        _, rate_delta, pitch_delta = EMOTION_DIRECTIONS.get(
-            sc.get("emotion", "pov_emotional"), EMOTION_DIRECTIONS["pov_emotional"]
-        )
-        scene_rate = _format_rate(rate, rate_delta)
-        scene_pitch = _format_pitch(pitch, pitch_delta)
         try:
             await _synthesize_edge_tts(
-                clean_text, out_mp3, edge_voice, scene_rate, scene_pitch, bass_boost_db=bass_boost_db
+                clean_text, out_mp3, edge_voice, steady_rate, steady_pitch, bass_boost_db=bass_boost_db
             )
             durs.append(probe_media_duration(out_mp3))
         except Exception as exc:

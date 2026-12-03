@@ -375,7 +375,7 @@ async def _render_comic_sequence_with_qa(
         rate=anchor.get("tts_rate", "+5%"),
         pitch=anchor.get("tts_pitch", "+0Hz"),
         bass_boost_db=bass_boost_db,
-        batch_size=6 if prefix == "short" else 5,
+        batch_size=6 if prefix == "short" else 8,
     )
 
     # Determine active scene slices respecting max_total_sec
