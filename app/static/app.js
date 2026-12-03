@@ -264,6 +264,57 @@ function renderVoiceModels() {
     .join("");
 }
 
+const SCHEDULE_PRESET_CRONS = {
+  "6x_daily": "0 2,6,10,14,18,22 * * *",
+  "4x_daily": "0 0,6,12,18 * * *",
+  "3x_daily": "0 6,14,22 * * *",
+  "2x_daily": "0 9,19 * * *",
+  "daily": "0 18 * * *",
+  "every_2_days": "0 18 */2 * *",
+  "3x_week": "0 18 * * 1,3,5",
+  "weekly": "0 18 * * 0",
+};
+
+const SCHEDULE_RUNS_PER_DAY = {
+  "6x_daily": 6,
+  "4x_daily": 4,
+  "3x_daily": 3,
+  "2x_daily": 2,
+  "daily": 1,
+  "every_2_days": 0.5,
+  "3x_week": 0.43,
+  "weekly": 0.14,
+};
+
+function updateScheduleQuotaBanner() {
+  const box = byId("schedule-quota-banner");
+  if (!box) return;
+  const preset = byId("set-schedule-preset")?.value || "every_2_days";
+  const mode = byId("set-video-mode")?.value || "both";
+  const runsDay = SCHEDULE_RUNS_PER_DAY[preset];
+  if (!runsDay) {
+    box.className = "rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5 text-xs text-slate-300";
+    box.innerHTML = `<strong>Custom Cron:</strong> Free YouTube Data API v3 cap is <strong>10,000 units/day</strong> (max <strong>6 uploaded videos/day</strong>: 6 Shorts/Longs or 3 Both runs).`;
+    return;
+  }
+  const vidsPerRun = mode === "both" ? 2 : 1;
+  const vidsPerDay = Math.round(runsDay * vidsPerRun * 10) / 10;
+  const ytUnits = Math.round(vidsPerDay * 1650);
+  const minsPerRun = mode === "both" ? 32 : mode === "long" ? 28 : 5;
+  const ghMinsMonth = Math.round(runsDay * minsPerRun * 30);
+
+  if (ytUnits > 10000) {
+    box.className = "rounded-xl border border-amber-500/60 bg-amber-950/40 px-4 py-2.5 text-xs text-amber-200";
+    box.innerHTML = `⚠️ <strong>Exceeds Free YouTube API Cap (${ytUnits.toLocaleString()} / 10,000 units/day = ${vidsPerDay} videos/day):</strong> YouTube Data API v3 allows max <strong>6 videos/day</strong> free. Use <strong>3x / Day</strong> for <em>Both</em> mode (3 Long + 3 Shorts = 6/day), OR switch Video Mode to <em>Shorts Only</em> / <em>Long-Form Only</em> for <strong>6x / Day</strong>!`;
+  } else {
+    const ghNote = ghMinsMonth > 2000
+      ? `<span class="text-amber-300">Note: ~${ghMinsMonth.toLocaleString()} GitHub min/mo (exceeds private repo 2,000 free min/mo — use Short-only or 2x/day Both to stay 100% free on private repos).</span>`
+      : `<span class="text-emerald-400">Fits 100% inside Free Private GitHub Actions (~${ghMinsMonth.toLocaleString()} / 2,000 min/mo)!</span>`;
+    box.className = "rounded-xl border border-emerald-600/40 bg-emerald-950/30 px-4 py-2.5 text-xs text-slate-200";
+    box.innerHTML = `✅ <strong>Estimated Output:</strong> ${vidsPerDay} video(s)/day • <strong>YouTube API:</strong> ${ytUnits.toLocaleString()} / 10,000 free units/day • ${ghNote}`;
+  }
+}
+
 function renderSettingsForms() {
   const s = STATE.settings || {};
   setChecked("set-scheduler-enabled", s.scheduler_enabled);
@@ -271,6 +322,7 @@ function renderSettingsForms() {
   setVal("set-schedule-cron", s.schedule_cron || "0 18 */2 * *");
   setVal("set-schedule-tz", s.schedule_timezone || "Asia/Kolkata");
   setVal("set-video-mode", s.video_mode || "both");
+  updateScheduleQuotaBanner();
   setVal("set-content-mode", s.content_mode || "pov_life_finance");
   setVal("set-caption-style", s.caption_style || "tanglish_karaoke");
   setVal("set-voice-modulation", s.voice_modulation_style || "natural_storyteller");
@@ -489,6 +541,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  on("set-schedule-preset", "change", (e) => {
+    const p = e.target.value;
+    if (SCHEDULE_PRESET_CRONS[p]) {
+      setVal("set-schedule-cron", SCHEDULE_PRESET_CRONS[p]);
+    }
+    updateScheduleQuotaBanner();
+  });
+  on("set-video-mode", "change", updateScheduleQuotaBanner);
+
   on("btn-save-schedule", "click", async () => {
     try {
       await api("/api/settings", {
@@ -505,7 +566,7 @@ document.addEventListener("DOMContentLoaded", () => {
           execution_backend: byId("set-execution-backend")?.value,
           language: byId("set-language")?.value,
           target_long_minutes: Number(byId("set-long-min")?.value || 10),
-          ai_broll_clip_count: Number(byId("set-broll-count")?.value || 2),
+          ai_broll_clip_count: Number(byId("set-broll-count")?.value ?? 4),
           topic_niche: (byId("set-topic-niche")?.value || "").trim(),
           blocked_keywords: (byId("set-blocked-keywords")?.value || "").trim(),
           rss_feeds: collectRssFeeds(),

@@ -24,10 +24,14 @@ from app.github_ops import trigger_github_actions_render
 logger = logging.getLogger("tamil_studio.scheduler")
 
 SCHEDULE_PRESETS: dict[str, str] = {
-    "daily": "0 18 * * *",          # Every day at 6:00 PM
-    "every_2_days": "0 18 */2 * *", # Every 2 days at 6:00 PM
-    "3x_week": "0 18 * * 1,3,5",    # Mon, Wed, Fri at 6:00 PM
-    "weekly": "0 18 * * 0",         # Sundays at 6:00 PM
+    "6x_daily": "0 2,6,10,14,18,22 * * *",   # Every 4 hrs — MAX 6 videos/day (Short or Long single mode; 9,900/10,000 YT API units!)
+    "4x_daily": "0 0,6,12,18 * * *",         # Every 6 hrs — 4 runs/day
+    "3x_daily": "0 6,14,22 * * *",           # Every 8 hrs — MAX Both mode (3 Long + 3 Shorts = 6 videos/day; 9,900/10,000 YT API units!)
+    "2x_daily": "0 9,19 * * *",              # Twice daily (9 AM & 7 PM) — 4 videos/day in Both mode (fits Private GitHub 2,000 min/mo)
+    "daily": "0 18 * * *",                   # Every day at 6:00 PM
+    "every_2_days": "0 18 */2 * *",          # Every 2 days at 6:00 PM
+    "3x_week": "0 18 * * 1,3,5",             # Mon, Wed, Fri at 6:00 PM
+    "weekly": "0 18 * * 0",                  # Sundays at 6:00 PM
 }
 
 scheduler = AsyncIOScheduler()

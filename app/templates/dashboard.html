@@ -242,10 +242,14 @@
             </div>
           </label>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Upload Frequency</label>
+            <label class="block text-xs text-slate-400 mb-1">Upload Frequency (Up to Free Max: 6 Videos/Day)</label>
             <select id="set-schedule-preset" class="w-full rounded-xl px-3 py-2 text-sm">
+              <option value="6x_daily">MAX Single Mode — 6x / Day (Every 4 hrs: 6 Shorts or 6 Longs/day)</option>
+              <option value="4x_daily">High — 4x / Day (Every 6 hrs: 4 Shorts or 4 Longs/day)</option>
+              <option value="3x_daily">MAX Both Mode — 3x / Day (Every 8 hrs: 3 Long + 3 Shorts = 6 Videos/day)</option>
+              <option value="2x_daily">High Daily — 2x / Day (9 AM & 7 PM: 2 Long + 2 Shorts = 4 Videos/day)</option>
               <option value="daily">Daily (6:00 PM)</option>
-              <option value="every_2_days">Every 2 Days (Recommended)</option>
+              <option value="every_2_days">Every 2 Days (6:00 PM)</option>
               <option value="3x_week">3x per Week (Mon / Wed / Fri)</option>
               <option value="weekly">Weekly (Sunday)</option>
               <option value="custom">Custom Cron Expression</option>
@@ -253,9 +257,11 @@
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Cron Expression (5-field)</label>
-            <input id="set-schedule-cron" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="0 18 */2 * *" />
+            <input id="set-schedule-cron" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="0 6,14,22 * * *" />
           </div>
         </div>
+
+        <div id="schedule-quota-banner" class="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5 text-xs text-slate-300"></div>
 
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
