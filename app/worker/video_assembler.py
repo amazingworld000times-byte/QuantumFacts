@@ -95,9 +95,9 @@ def build_scene_karaoke_ass(
         tamil_font = "Noto Sans Tamil"
 
     base_font = tamil_font if is_tamil_script else latin_font
-    font_size = int(height * (0.041 if not is_vertical else 0.027))
-    margin_v = int(height * (0.064 if not is_vertical else 0.162))
-    margin_lr = int(width * (0.085 if not is_vertical else 0.090))
+    font_size = int(height * (0.039 if not is_vertical else 0.027))
+    margin_v = int(height * (0.095 if not is_vertical else 0.165))
+    margin_lr = int(width * (0.090 if not is_vertical else 0.090))
     outline_px = 4.2 if not is_vertical else 3.6
 
     header = f"""[Script Info]
