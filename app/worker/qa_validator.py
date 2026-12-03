@@ -201,9 +201,25 @@ def detect_tofu_boxes_in_png(png_path: Path) -> tuple[bool, str]:
             fill_ratio = area / float(rect_area)
             if 10 <= w <= 36 and 16 <= h <= 58 and 1.25 <= (h / max(1, w)) <= 2.4 and 0.22 <= fill_ratio <= 0.62:
                 roi = gray[y : y + h, x : x + w]
+                bw_roi = bw[y : y + h, x : x + w] > 0
                 inner = gray[y + 3 : max(y + 4, y + h - 3), x + 3 : max(x + 4, x + w - 3)]
                 if inner.size > 0 and float(inner.mean()) < 72.0 and float(roi.mean()) > float(inner.mean()) + 20.0:
-                    boxes.append((int(x), int(y), int(w), int(h)))
+                    # Distinguish true 90-degree rectangular tofu boxes ('□') from rounded digits/letters ('0', 'O', 'D', '8'):
+                    # Real tofu boxes have ALL 4 sharp bright corners AND >=85% continuous straight border edges!
+                    corners_ok = (
+                        bool(bw_roi[:2, :2].any())
+                        and bool(bw_roi[:2, -2:].any())
+                        and bool(bw_roi[-2:, :2].any())
+                        and bool(bw_roi[-2:, -2:].any())
+                    )
+                    if not corners_ok:
+                        continue
+                    top_cov = float(bw_roi[:2, :].any(axis=0).mean())
+                    bot_cov = float(bw_roi[-2:, :].any(axis=0).mean())
+                    left_cov = float(bw_roi[:, :2].any(axis=1).mean())
+                    right_cov = float(bw_roi[:, -2:].any(axis=1).mean())
+                    if min(top_cov, bot_cov, left_cov, right_cov) >= 0.85:
+                        boxes.append((int(x), int(y), int(w), int(h)))
 
     for bx, by, bw, bh in boxes:
         row_matches = {

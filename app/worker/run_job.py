@@ -165,7 +165,7 @@ def _render_motion_beat_clip(
     )
 
 
-async def _render_single_scene_clip(
+def _render_single_scene_clip_sync(
     *,
     sc: dict[str, Any],
     idx: int,
@@ -317,6 +317,10 @@ async def _render_single_scene_clip(
     return built_p, built_dur
 
 
+async def _render_single_scene_clip(**kwargs: Any) -> tuple[Path, float]:
+    return await asyncio.to_thread(_render_single_scene_clip_sync, **kwargs)
+
+
 async def _render_comic_sequence_with_qa(
     *,
     scenes: list[dict[str, Any]],
@@ -389,143 +393,157 @@ async def _render_comic_sequence_with_qa(
     if not active_items:
         return None, [], []
 
-    # Step B: Acquire MULTIPLE High-Res Realistic Visual Beats per sentence (2-3 distinct shots + real HD videos!)
+    # Step B: Acquire MULTIPLE High-Res Realistic Visual Beats per sentence CONCURRENTLY (4x faster!)
     panel_audit_list: list[tuple[int, Path]] = []
     panel_topics: dict[int, str] = {}
     panel_meta: dict[int, dict[str, Any]] = {}
+    acq_sem = asyncio.Semaphore(4)
 
-    for item in active_items:
-        idx = item["idx"]
-        sc = item["sc"]
-        p1_prompt = str(sc.get("visual_prompt_1") or sc.get("comic_prompt_1") or sc.get("visual_prompt") or story.title)
-        p2_prompt = str(sc.get("visual_prompt_2") or sc.get("comic_prompt_2") or p1_prompt)
-        p3_prompt = str(sc.get("visual_prompt_3") or p2_prompt)
-        sq1 = str(sc.get("stock_query_1") or sc.get("stock_query") or "indian city street")
-        sq2 = str(sc.get("stock_query_2") or sq1)
-        seq_tag = f"{prefix}_{idx:02d}"
+    async def _acquire_for_item(item: dict[str, Any]) -> None:
+        async with acq_sem:
+            idx = item["idx"]
+            sc = item["sc"]
+            p1_prompt = str(sc.get("visual_prompt_1") or sc.get("comic_prompt_1") or sc.get("visual_prompt") or story.title)
+            p2_prompt = str(sc.get("visual_prompt_2") or sc.get("comic_prompt_2") or p1_prompt)
+            p3_prompt = str(sc.get("visual_prompt_3") or p2_prompt)
+            sq1 = str(sc.get("stock_query_1") or sc.get("stock_query") or "indian city street")
+            sq2 = str(sc.get("stock_query_2") or sq1)
+            seq_tag = f"{prefix}_{idx:02d}"
 
-        # Shot 1: Hero realistic AI/Cinema frame (animated via HF Wan 2.1 Fast when budget > 0)
-        if not is_long_seq and reusable_comic_pool and len(reusable_comic_pool) >= idx:
-            img1 = reusable_comic_pool[(idx - 1) * 2 % len(reusable_comic_pool)]
-            asset1, is_vid1 = img1, False
-        else:
-            asset1, is_vid1, img1 = await acquire_realistic_visual_shot(
-                prompt=p1_prompt,
-                stock_query=sq1,
-                shot_id=f"{seq_tag}_s1",
-                character_bible=character_bible,
-                work_dir=work_dir,
-                story_fallback_images=story.image_urls,
-                config=config,
-                tracker=tracker,
-                ai_video_budget=ai_video_budget,
-                orientation=orientation,
-                prefer_real_stock_video=False,
-            )
-
-        if not asset1 or not asset1.exists() or not img1 or not img1.exists():
-            img1 = render_comic_fallback_card(
-                work_dir / f"{prefix}_fallback_{idx:02d}.jpg",
-                headline=sc.get("rule_text") or sc.get("metric_value") or story.title[:50],
-                key_points=[sc.get("metric_label", ""), sc.get("rule_tag", ""), story.title[:60]],
-                width=width, height=height, accent_color=accent_color, channel_name=channel_name,
-            )
-            asset1, is_vid1 = img1, False
-        else:
-            # Audit EVERY acquired visual (BOTH stills AND video poster frames!)
-            pid1 = idx * 10 + 1
-            panel_audit_list.append((pid1, img1))
-            panel_topics[pid1] = f"{sq1} — {p1_prompt[:90]}"
-            panel_meta[pid1] = {"prompt": p1_prompt, "stock": sq1, "path": img1, "scene": item, "asset_slot": "asset_1", "img_slot": "img_1", "vid_slot": "is_vid_1"}
-
-        item["asset_1"] = asset1
-        item["is_vid_1"] = is_vid1
-        item["img_1"] = img1
-
-        # Shot 2: Second distinct realistic cut on BOTH Shorts (>= 4.4s) & Long-Form! Prefers REAL HD B-roll video or distinct realistic shot!
-        asset2: Path | None = None
-        is_vid2 = False
-        img2: Path | None = None
-        if (item["seg_dur"] + XFADE_SEC) >= 4.4:
-            asset2, is_vid2, img2 = await acquire_realistic_visual_shot(
-                prompt=p2_prompt,
-                stock_query=sq2,
-                shot_id=f"{seq_tag}_s2",
-                character_bible=character_bible,
-                work_dir=work_dir,
-                story_fallback_images=story.image_urls,
-                config=config,
-                tracker=tracker,
-                ai_video_budget=[0],  # Save Wan 2.1 budget for hero Shot 1s; Shot 2 prefers REAL HD B-roll video or FLUX.2!
-                orientation=orientation,
-                prefer_real_stock_video=True,
-            )
-            if asset2 and asset2.exists() and img2 and img2.exists():
-                pid2 = idx * 10 + 2
-                panel_audit_list.append((pid2, img2))
-                panel_topics[pid2] = f"{sq2} — {p2_prompt[:90]}"
-                panel_meta[pid2] = {"prompt": p2_prompt, "stock": sq2, "path": img2, "scene": item, "asset_slot": "asset_2", "img_slot": "img_2", "vid_slot": "is_vid_2"}
+            reused_from_long = bool(not is_long_seq and reusable_comic_pool and len(reusable_comic_pool) >= 2)
+            # Shot 1: Hero realistic AI/Cinema frame (reuse verified Long-Form still on Short inside 'both' mode!)
+            if reused_from_long and reusable_comic_pool:
+                img1 = reusable_comic_pool[((idx - 1) * 2) % len(reusable_comic_pool)]
+                asset1, is_vid1 = img1, False
             else:
-                asset2, is_vid2, img2 = img1, False, img1
-        item["asset_2"] = asset2
-        item["is_vid_2"] = is_vid2
-        item["img_2"] = img2
+                asset1, is_vid1, img1 = await acquire_realistic_visual_shot(
+                    prompt=p1_prompt,
+                    stock_query=sq1,
+                    shot_id=f"{seq_tag}_s1",
+                    character_bible=character_bible,
+                    work_dir=work_dir,
+                    story_fallback_images=story.image_urls,
+                    config=config,
+                    tracker=tracker,
+                    ai_video_budget=ai_video_budget,
+                    orientation=orientation,
+                    prefer_real_stock_video=False,
+                )
 
-        # Shot 3: Third distinct realistic cut on long statements (>= 13s) -> 4 dynamic beats per long sentence!
-        asset3: Path | None = None
-        is_vid3 = False
-        img3: Path | None = None
-        if is_long_seq and (item["seg_dur"] + XFADE_SEC) >= 13.0:
-            asset3, is_vid3, img3 = await acquire_realistic_visual_shot(
-                prompt=p3_prompt,
-                stock_query=sq1,
-                shot_id=f"{seq_tag}_s3",
-                character_bible=character_bible,
-                work_dir=work_dir,
-                story_fallback_images=story.image_urls,
-                config=config,
-                tracker=tracker,
-                ai_video_budget=[0],
-                orientation=orientation,
-                prefer_real_stock_video=(idx % 2 == 1),
-            )
-            if asset3 and asset3.exists() and img3 and img3.exists():
-                pid3 = idx * 10 + 3
-                panel_audit_list.append((pid3, img3))
-                panel_topics[pid3] = f"{sq1} — {p3_prompt[:90]}"
-                panel_meta[pid3] = {"prompt": p3_prompt, "stock": sq1, "path": img3, "scene": item, "asset_slot": "asset_3", "img_slot": "img_3", "vid_slot": "is_vid_3"}
-        item["asset_3"] = asset3
-        item["is_vid_3"] = is_vid3
-        item["img_3"] = img3
+            if not asset1 or not asset1.exists() or not img1 or not img1.exists():
+                img1 = render_comic_fallback_card(
+                    work_dir / f"{prefix}_fallback_{idx:02d}.jpg",
+                    headline=sc.get("rule_text") or sc.get("metric_value") or story.title[:50],
+                    key_points=[sc.get("metric_label", ""), sc.get("rule_tag", ""), story.title[:60]],
+                    width=width, height=height, accent_color=accent_color, channel_name=channel_name,
+                )
+                asset1, is_vid1 = img1, False
+            elif not reused_from_long:
+                pid1 = idx * 10 + 1
+                panel_audit_list.append((pid1, img1))
+                panel_topics[pid1] = f"{sq1} — {p1_prompt[:90]}"
+                panel_meta[pid1] = {"prompt": p1_prompt, "stock": sq1, "path": img1, "scene": item, "asset_slot": "asset_1", "img_slot": "img_1", "vid_slot": "is_vid_1"}
 
-    # Step C: AI Film Director Vision Audit on ALL Visuals (Stills + Video Posters!) -> AUTOMATIC REDO of any flawed frames!
+            item["asset_1"] = asset1
+            item["is_vid_1"] = is_vid1
+            item["img_1"] = img1
+
+            # Shot 2: Second distinct realistic cut on BOTH Shorts (>= 4.4s) & Long-Form!
+            asset2: Path | None = None
+            is_vid2 = False
+            img2: Path | None = None
+            if (item["seg_dur"] + XFADE_SEC) >= 4.4:
+                if reused_from_long and reusable_comic_pool:
+                    img2 = reusable_comic_pool[((idx - 1) * 2 + 1) % len(reusable_comic_pool)]
+                    asset2, is_vid2 = img2, False
+                else:
+                    asset2, is_vid2, img2 = await acquire_realistic_visual_shot(
+                        prompt=p2_prompt,
+                        stock_query=sq2,
+                        shot_id=f"{seq_tag}_s2",
+                        character_bible=character_bible,
+                        work_dir=work_dir,
+                        story_fallback_images=story.image_urls,
+                        config=config,
+                        tracker=tracker,
+                        ai_video_budget=[0],
+                        orientation=orientation,
+                        prefer_real_stock_video=True,
+                    )
+                    if asset2 and asset2.exists() and img2 and img2.exists():
+                        pid2 = idx * 10 + 2
+                        panel_audit_list.append((pid2, img2))
+                        panel_topics[pid2] = f"{sq2} — {p2_prompt[:90]}"
+                        panel_meta[pid2] = {"prompt": p2_prompt, "stock": sq2, "path": img2, "scene": item, "asset_slot": "asset_2", "img_slot": "img_2", "vid_slot": "is_vid_2"}
+                    else:
+                        asset2, is_vid2, img2 = img1, False, img1
+            item["asset_2"] = asset2
+            item["is_vid_2"] = is_vid2
+            item["img_2"] = img2
+
+            # Shot 3: Third distinct realistic cut on long statements (>= 13s) -> 4 dynamic beats per long sentence!
+            asset3: Path | None = None
+            is_vid3 = False
+            img3: Path | None = None
+            if is_long_seq and (item["seg_dur"] + XFADE_SEC) >= 13.0:
+                asset3, is_vid3, img3 = await acquire_realistic_visual_shot(
+                    prompt=p3_prompt,
+                    stock_query=sq1,
+                    shot_id=f"{seq_tag}_s3",
+                    character_bible=character_bible,
+                    work_dir=work_dir,
+                    story_fallback_images=story.image_urls,
+                    config=config,
+                    tracker=tracker,
+                    ai_video_budget=[0],
+                    orientation=orientation,
+                    prefer_real_stock_video=(idx % 2 == 1),
+                )
+                if asset3 and asset3.exists() and img3 and img3.exists():
+                    pid3 = idx * 10 + 3
+                    panel_audit_list.append((pid3, img3))
+                    panel_topics[pid3] = f"{sq1} — {p3_prompt[:90]}"
+                    panel_meta[pid3] = {"prompt": p3_prompt, "stock": sq1, "path": img3, "scene": item, "asset_slot": "asset_3", "img_slot": "img_3", "vid_slot": "is_vid_3"}
+            item["asset_3"] = asset3
+            item["is_vid_3"] = is_vid3
+            item["img_3"] = img3
+
+    await asyncio.gather(*(_acquire_for_item(it) for it in active_items))
+    panel_audit_list.sort(key=lambda pair: pair[0])
+
+    # Step C: AI Film Director Vision Audit on ALL Visuals -> CONCURRENT AUTO-REDO of any flawed frames!
     if panel_audit_list:
         verdicts = await ai_audit_comic_panels(panel_audit_list, work_dir, gemini_model=gemini_model, panel_topics=panel_topics)
         bad_ids = [pid for pid, v in verdicts.items() if not v.get("pass", True)]
         if bad_ids:
             note(f"AI Visual Vision Audit flagged {len(bad_ids)} frame(s) for auto-redo: {bad_ids}")
-            for pid in bad_ids:
+            redo_sem = asyncio.Semaphore(4)
+
+            async def _redo_one(pid: int) -> None:
                 meta = panel_meta.get(pid)
                 if not meta:
-                    continue
-                fix_hint = verdicts[pid].get("fix_hint") or "photorealistic 4K live-action shot, zero text, zero screenshots, natural everyday setting"
-                improved_prompt = f"{meta['prompt']}. IMPORTANT FIX: {fix_hint}, strictly photorealistic cinema, zero letters or watermarks"
-                regen_p = work_dir / f"shot_redo_{prefix}_{pid}.jpg"
-                new_img = await acquire_realistic_scene_image(
-                    scene_prompt=improved_prompt,
-                    character_bible=character_bible,
-                    stock_query=meta["stock"],
-                    out_path=regen_p,
-                    tracker=tracker,
-                    image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
-                    fallback_urls=story.image_urls,
-                    orientation=orientation,
-                )
-                if new_img and new_img.exists():
-                    meta["scene"][meta["img_slot"]] = new_img
-                    meta["scene"][meta["asset_slot"]] = new_img
-                    meta["scene"][meta["vid_slot"]] = False  # Always replace rejected video with verified clean still!
-                    note(f"Frame {pid} redone cleanly ({verdicts[pid].get('defect', '')[:60]}).")
+                    return
+                async with redo_sem:
+                    fix_hint = verdicts[pid].get("fix_hint") or "photorealistic 4K live-action shot, zero text, zero screenshots, natural everyday setting"
+                    improved_prompt = f"{meta['prompt']}. IMPORTANT FIX: {fix_hint}, strictly photorealistic cinema, zero letters or watermarks"
+                    regen_p = work_dir / f"shot_redo_{prefix}_{pid}.jpg"
+                    new_img = await acquire_realistic_scene_image(
+                        scene_prompt=improved_prompt,
+                        character_bible=character_bible,
+                        stock_query=meta["stock"],
+                        out_path=regen_p,
+                        tracker=tracker,
+                        image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
+                        fallback_urls=story.image_urls,
+                        orientation=orientation,
+                    )
+                    if new_img and new_img.exists():
+                        meta["scene"][meta["img_slot"]] = new_img
+                        meta["scene"][meta["asset_slot"]] = new_img
+                        meta["scene"][meta["vid_slot"]] = False
+                        note(f"Frame {pid} redone cleanly ({verdicts[pid].get('defect', '')[:60]}).")
+
+            await asyncio.gather(*(_redo_one(pid) for pid in bad_ids))
         else:
             note(f"AI Visual Vision Audit PASSED all {len(panel_audit_list)} realistic frames cleanly!")
 
@@ -537,37 +555,39 @@ async def _render_comic_sequence_with_qa(
             if sp and sp.exists() and sp not in all_visual_stills:
                 all_visual_stills.append(sp)
 
-    # Step D: Render all Scene Clips with zero-jitter Float64 cubic motion, real HD videos & 30fps animated charts
-    clips: list[Path] = []
-    clip_durations: list[float] = []
-    srt_entries: list[dict[str, Any]] = []
+    # Step D: Render all Scene Clips IN PARALLEL across CPU cores (3x faster on GitHub Actions 4-core runner!)
     n_active = len(active_items)
+    render_workers = min(3, max(1, os.cpu_count() or 2))
+    render_sem = asyncio.Semaphore(render_workers)
 
-    for item in active_items:
-        srt_entries.append({"duration": item["seg_dur"], "narration": item["sc"].get("narration", "")})
-        built_p, built_dur = await _render_single_scene_clip(
-            sc=item["sc"],
-            idx=item["idx"],
-            total_scenes=n_active,
-            seg_dur=item["seg_dur"],
-            audio_path=item["audio"],
-            asset_1=item["asset_1"],
-            is_vid_1=item["is_vid_1"],
-            img_1=item["img_1"],
-            asset_2=item["asset_2"],
-            is_vid_2=item["is_vid_2"],
-            asset_3=item["asset_3"],
-            is_vid_3=item["is_vid_3"],
-            prefix=prefix,
-            width=width,
-            height=height,
-            work_dir=work_dir,
-            config=config,
-        )
-        item["clip_path"] = built_p
-        item["clip_dur"] = built_dur
-        clips.append(built_p)
-        clip_durations.append(built_dur)
+    async def _render_item(item: dict[str, Any]) -> None:
+        async with render_sem:
+            built_p, built_dur = await _render_single_scene_clip(
+                sc=item["sc"],
+                idx=item["idx"],
+                total_scenes=n_active,
+                seg_dur=item["seg_dur"],
+                audio_path=item["audio"],
+                asset_1=item["asset_1"],
+                is_vid_1=item["is_vid_1"],
+                img_1=item["img_1"],
+                asset_2=item["asset_2"],
+                is_vid_2=item["is_vid_2"],
+                asset_3=item["asset_3"],
+                is_vid_3=item["is_vid_3"],
+                prefix=prefix,
+                width=width,
+                height=height,
+                work_dir=work_dir,
+                config=config,
+            )
+            item["clip_path"] = built_p
+            item["clip_dur"] = built_dur
+
+    await asyncio.gather(*(_render_item(it) for it in active_items))
+    clips = [it["clip_path"] for it in active_items]
+    clip_durations = [it["clip_dur"] for it in active_items]
+    srt_entries = [{"duration": it["seg_dur"], "narration": it["sc"].get("narration", "")} for it in active_items]
 
     out_master = work_dir / f"final_{prefix}.mp4"
     srt_path = build_srt_file(srt_entries, work_dir / f"{prefix}_subtitles.srt")

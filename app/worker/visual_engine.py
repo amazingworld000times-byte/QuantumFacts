@@ -965,25 +965,28 @@ async def acquire_realistic_visual_shot(
         orientation=orientation,
     )
 
-    # Animate hero realistic stills into real live-action motion via free HF Wan 2.1 Fast!
+    # Animate hero realistic stills into real live-action motion via free HF Wan 2.1 Fast (non-blocking)!
     if (
         still
         and still.exists()
         and ai_video_budget[0] > 0
         and not tracker.zerogpu_exhausted
     ):
-        anim = maybe_animate_realistic_clip(
+        ai_video_budget[0] -= 1
+        anim = await asyncio.to_thread(
+            maybe_animate_realistic_clip,
             image_path=still,
             prompt=prompt,
             out_mp4=vid_out,
             space_id=config.get("hf_video_space", "multimodalart/wan2-1-fast"),
             tracker=tracker,
-            timeout_sec=int(config.get("hf_space_timeout_sec", 120)),
+            timeout_sec=min(75, int(config.get("hf_space_timeout_sec", 75))),
             orientation=orientation,
         )
         if anim and anim.exists():
-            ai_video_budget[0] -= 1
             return anim, True, still
+        if not tracker.zerogpu_exhausted:
+            ai_video_budget[0] += 1
 
     return still, False, still
 
