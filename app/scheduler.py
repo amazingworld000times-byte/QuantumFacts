@@ -6,10 +6,13 @@ import logging
 import subprocess
 import sys
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 from app.config import BASE_DIR, env
 from app.database import (
@@ -17,6 +20,7 @@ from app.database import (
     get_all_settings,
     get_anchor,
     list_covered_story_hashes,
+    list_jobs,
     update_job,
 )
 from app.github_ops import trigger_github_actions_render
@@ -34,8 +38,19 @@ SCHEDULE_PRESETS: dict[str, str] = {
     "weekly": "0 18 * * 0",                  # Sundays at 6:00 PM
 }
 
-scheduler = AsyncIOScheduler()
+# CRITICAL for GCP e2-micro (shared burstable CPU + 2GB swap):
+# Default APScheduler misfire_grace_time is only 1 second — any 1.1s CPU steal or swap stall silently dropped runs!
+# Using 3600s (1 full hour) + a 3-minute missed-slot watchdog ensures scheduled slots NEVER silently vanish.
+scheduler = AsyncIOScheduler(
+    job_defaults={
+        "misfire_grace_time": 3600,
+        "coalesce": True,
+        "max_instances": 1,
+    }
+)
 JOB_KEY = "periodic_news_video_job"
+WATCHDOG_JOB_KEY = "missed_slot_catchup_watchdog"
+_SCHED_LOCK = asyncio.Lock()
 
 
 def build_runtime_config(
@@ -200,9 +215,111 @@ async def dispatch_render_job(
         ) or {"id": job_id}
 
 
+def _find_most_recent_slot(cron_expr: str, tz_name: str, now_dt: datetime, lookback_minutes: int = 45) -> datetime | None:
+    """Return the most recent scheduled cron fire time <= now_dt within the past lookback_minutes."""
+    tz = ZoneInfo(tz_name)
+    now_local = now_dt.astimezone(tz)
+    window_start = now_local - timedelta(minutes=lookback_minutes)
+    trigger = CronTrigger.from_crontab(cron_expr, timezone=tz)
+
+    latest: datetime | None = None
+    cursor = window_start
+    for _ in range(32):
+        nxt = trigger.get_next_fire_time(latest, cursor)
+        if nxt is None or nxt > now_local:
+            break
+        latest = nxt
+        cursor = nxt + timedelta(seconds=1)
+    return latest
+
+
+def _slot_already_dispatched(slot_dt: datetime) -> bool:
+    """Check SQLite jobs table so we never double-fire a slot that already ran."""
+    slot_utc = slot_dt.astimezone(timezone.utc)
+    cutoff = slot_utc - timedelta(minutes=2)
+    for j in list_jobs(limit=15):
+        if j.get("trigger_source") not in ("scheduled", "scheduled_catchup"):
+            continue
+        raw_ts = j.get("created_at") or ""
+        try:
+            created = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if created >= cutoff:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+async def _dispatch_with_retry(trigger_source: str = "scheduled") -> None:
+    """Dispatch scheduled render with 3 retries on transient GitHub/network blips."""
+    last_err: Exception | None = None
+    for attempt in range(1, 4):
+        try:
+            res = await dispatch_render_job(trigger_source=trigger_source)
+            logger.info("Scheduled job dispatched cleanly (%s, attempt=%d): %s", trigger_source, attempt, res.get("id"))
+            return
+        except Exception as exc:
+            last_err = exc
+            logger.warning("Scheduled dispatch attempt %d/3 failed (%s): %s", attempt, trigger_source, exc)
+            if attempt < 3:
+                await asyncio.sleep(15.0 * attempt)
+    logger.error("Scheduled dispatch failed after 3 attempts (%s): %s", trigger_source, last_err)
+
+
 async def _scheduled_tick() -> None:
-    logger.info("Scheduled periodic render tick triggered.")
-    await dispatch_render_job(trigger_source="scheduled")
+    async with _SCHED_LOCK:
+        settings = get_all_settings()
+        if not bool(settings.get("scheduler_enabled", False)):
+            return
+        preset = settings.get("schedule_preset", "every_2_days")
+        cron_expr = SCHEDULE_PRESETS.get(preset, settings.get("schedule_cron", "0 18 */2 * *"))
+        if preset == "custom":
+            cron_expr = settings.get("schedule_cron", "0 18 */2 * *")
+        tz_name = settings.get("schedule_timezone", "Asia/Kolkata")
+        slot = _find_most_recent_slot(cron_expr, tz_name, datetime.now(timezone.utc), lookback_minutes=45)
+        if slot and _slot_already_dispatched(slot):
+            logger.info("Scheduled slot %s already dispatched; skipping duplicate.", slot.isoformat())
+            return
+        logger.info("Scheduled periodic render tick triggered (slot=%s).", slot.isoformat() if slot else "now")
+        await _dispatch_with_retry(trigger_source="scheduled")
+
+
+async def _missed_slot_watchdog() -> None:
+    """
+    Runs every 3 minutes: if a scheduled cron time passed between 90s and 45m ago
+    (e.g. VM reboot, systemd restart, or e2-micro CPU freeze) and no scheduled job exists
+    in SQLite for that slot, automatically catches up and dispatches it!
+    """
+    async with _SCHED_LOCK:
+        settings = get_all_settings()
+        if not bool(settings.get("scheduler_enabled", False)):
+            return
+        preset = settings.get("schedule_preset", "every_2_days")
+        cron_expr = SCHEDULE_PRESETS.get(preset, settings.get("schedule_cron", "0 18 */2 * *"))
+        if preset == "custom":
+            cron_expr = settings.get("schedule_cron", "0 18 */2 * *")
+        tz_name = settings.get("schedule_timezone", "Asia/Kolkata")
+        now_utc = datetime.now(timezone.utc)
+        try:
+            recent_slot = _find_most_recent_slot(cron_expr, tz_name, now_utc, lookback_minutes=45)
+        except Exception as exc:
+            logger.warning("Missed-slot watchdog cron parse skipped: %s", exc)
+            return
+        if not recent_slot:
+            return
+        age_sec = (now_utc - recent_slot.astimezone(timezone.utc)).total_seconds()
+        # Wait 90s so normal on-time _scheduled_tick runs first cleanly without racing
+        if age_sec < 90.0:
+            return
+        if _slot_already_dispatched(recent_slot):
+            return
+        logger.warning(
+            "Missed-slot watchdog detected unexecuted slot %s (%.0fs ago) — auto-catching up now!",
+            recent_slot.isoformat(), age_sec,
+        )
+        await _dispatch_with_retry(trigger_source="scheduled_catchup")
 
 
 def sync_scheduler_from_settings() -> dict[str, Any]:
@@ -214,8 +331,9 @@ def sync_scheduler_from_settings() -> dict[str, Any]:
         cron_expr = settings.get("schedule_cron", "0 18 */2 * *")
     tz = settings.get("schedule_timezone", "Asia/Kolkata")
 
-    if scheduler.get_job(JOB_KEY):
-        scheduler.remove_job(JOB_KEY)
+    for jid in (JOB_KEY, WATCHDOG_JOB_KEY):
+        if scheduler.get_job(jid):
+            scheduler.remove_job(jid)
 
     next_run = None
     if enabled:
@@ -227,6 +345,16 @@ def sync_scheduler_from_settings() -> dict[str, Any]:
             replace_existing=True,
             max_instances=1,
             coalesce=True,
+            misfire_grace_time=3600,
+        )
+        scheduler.add_job(
+            _missed_slot_watchdog,
+            trigger=IntervalTrigger(minutes=3),
+            id=WATCHDOG_JOB_KEY,
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=180,
         )
         if job.next_run_time:
             next_run = job.next_run_time.isoformat()
