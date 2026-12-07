@@ -139,6 +139,35 @@ async def health():
     return {"status": "ok", "service": "tamil-ai-news-studio"}
 
 
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy_policy_page():
+    return HTMLResponse(
+        """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>QuantumFacts Studio — Privacy Policy</title>
+        <style>body{font-family:system-ui,sans-serif;max-width:760px;margin:48px auto;padding:0 20px;line-height:1.65;background:#0b1120;color:#e2e8f0}h1,h2{color:#f8fafc}a{color:#38bdf8}</style>
+        </head><body><h1>QuantumFacts Studio — Privacy Policy</h1>
+        <p><strong>Effective Date:</strong> December 2026</p>
+        <p>QuantumFacts Studio is a private automation tool operated solely by the channel owner to render and publish original educational videos to the owner's own YouTube channel via the YouTube Data API v3.</p>
+        <h2>Data Accessed</h2>
+        <p>The application requests only <code>youtube.upload</code> and <code>youtube.readonly</code> OAuth scopes strictly to upload videos/thumbnails and display the connected channel title inside the private admin dashboard.</p>
+        <h2>Data Storage &amp; Sharing</h2>
+        <p>OAuth credentials are stored exclusively on the owner's private server and private GitHub Actions secrets. No user data is sold, shared with third parties, or accessed for any other account. Temporary rendered media files are automatically deleted immediately after upload.</p>
+        <h2>Contact</h2>
+        <p>For questions or token revocation requests, contact <a href="mailto:amazingworld000times@gmail.com">amazingworld000times@gmail.com</a> or revoke access anytime in <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</p>
+        </body></html>"""
+    )
+
+
+@app.get("/terms", response_class=HTMLResponse)
+async def terms_of_service_page():
+    return HTMLResponse(
+        """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>QuantumFacts Studio — Terms of Service</title>
+        <style>body{font-family:system-ui,sans-serif;max-width:760px;margin:48px auto;padding:0 20px;line-height:1.65;background:#0b1120;color:#e2e8f0}h1{color:#f8fafc}a{color:#38bdf8}</style>
+        </head><body><h1>QuantumFacts Studio — Terms of Service</h1>
+        <p>QuantumFacts Studio is a private self-hosted publishing tool operated exclusively by the QuantumFacts channel administrator in compliance with the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+        </body></html>"""
+    )
+
+
 @app.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
     if get_current_user(request):
