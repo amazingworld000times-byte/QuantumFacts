@@ -43,7 +43,7 @@ from app.database import (
     update_settings,
     upsert_anchor,
 )
-from app.github_ops import get_git_status, pull_latest_from_github
+from app.github_ops import get_git_status, pull_latest_from_github, sync_github_actions_secret
 from app.scheduler import (
     SCHEDULE_PRESETS,
     dispatch_render_job,
@@ -355,7 +355,16 @@ async def youtube_oauth_callback(request: Request, code: str = "", _user: str = 
     ch_id = items[0]["id"] if items else ""
     ch_title = items[0]["snippet"]["title"] if items else "Connected Channel"
 
-    save_youtube_auth(ch_id, ch_title, creds.to_json())
+    token_json = creds.to_json()
+    save_youtube_auth(ch_id, ch_title, token_json)
+    settings = get_all_settings()
+    sync_res = sync_github_actions_secret(
+        secret_name="YOUTUBE_TOKEN_JSON",
+        secret_value=token_json,
+        owner=settings.get("github_owner") or env.GITHUB_OWNER,
+        repo=settings.get("github_repo") or env.GITHUB_REPO,
+    )
+    logger.info("YouTube OAuth connected for '%s'; GitHub Secret sync: %s", ch_title, sync_res)
     return RedirectResponse(url="/#youtube", status_code=302)
 
 

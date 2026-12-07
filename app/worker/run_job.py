@@ -49,7 +49,7 @@ from app.worker.visual_engine import (
     acquire_realistic_scene_image,
     acquire_realistic_visual_shot,
 )
-from app.worker.youtube_uploader import upload_video_to_youtube
+from app.worker.youtube_uploader import load_youtube_credentials, upload_video_to_youtube
 
 logging.basicConfig(
     level=logging.INFO,
@@ -738,6 +738,20 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             result["github_run_url"] = github_run_url
 
         await report_status(job_id, {"status": "discovering_news", "github_run_url": github_run_url}, local_db=local_db)
+
+        # Step 0 Pre-Flight Check: Validate & refresh YouTube OAuth token BEFORE burning 30+ mins of rendering!
+        if not dry_run:
+            try:
+                yt_tok = config.get("youtube_token_json") or None
+                load_youtube_credentials(yt_tok)
+                log("Pre-flight check passed: YouTube OAuth token is valid & refreshed.")
+            except Exception as yt_exc:
+                raise RuntimeError(
+                    f"YouTube OAuth token expired or revoked BEFORE render started ({yt_exc}). "
+                    "Fix permanently: (1) In Google Cloud Console -> OAuth Consent Screen -> click 'PUBLISH APP' "
+                    "so refresh tokens stop expiring after 7 days; (2) In Dashboard Tab 4 click 'Connect YouTube OAuth' "
+                    "(this now auto-syncs YOUTUBE_TOKEN_JSON to GitHub Secrets!)."
+                ) from yt_exc
 
         log(f"Step 1/6: Discovering story (content_mode={content_mode}, voice={anchor.get('name', 'Arjun')})...")
         story = await pick_best_story(

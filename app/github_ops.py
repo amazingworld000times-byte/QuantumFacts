@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import subprocess
@@ -149,3 +150,52 @@ async def trigger_github_actions_render(
 
     actions_url = f"https://github.com/{owner}/{repo}/actions/workflows/{workflow_file}"
     return {"dispatched": True, "actions_url": actions_url}
+
+
+def sync_github_actions_secret(
+    *,
+    secret_name: str,
+    secret_value: str,
+    owner: str | None = None,
+    repo: str | None = None,
+) -> dict[str, Any]:
+    """
+    Encrypt and update a GitHub Actions repository secret (e.g. YOUTUBE_TOKEN_JSON)
+    automatically right after OAuth reconnect so zero manual GitHub Secret copy-paste is needed!
+    """
+    gh_token = env.GITHUB_TOKEN
+    target_owner = owner or env.GITHUB_OWNER
+    target_repo = repo or env.GITHUB_REPO
+    if not gh_token or not target_owner or not target_repo:
+        return {"ok": False, "detail": "GITHUB_TOKEN / GITHUB_OWNER / GITHUB_REPO not configured."}
+
+    try:
+        from nacl import encoding as nacl_encoding, public as nacl_public
+    except Exception as exc:
+        return {"ok": False, "detail": f"PyNaCl not installed ({exc})."}
+
+    headers = {
+        "Authorization": f"Bearer {gh_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    base_url = f"https://api.github.com/repos/{target_owner}/{target_repo}/actions/secrets"
+    try:
+        with httpx.Client(timeout=20.0) as client:
+            pk_resp = client.get(f"{base_url}/public-key", headers=headers)
+            if pk_resp.status_code != 200:
+                return {"ok": False, "detail": f"Public key HTTP {pk_resp.status_code}: {pk_resp.text[:160]}"}
+            pk_data = pk_resp.json()
+            pub_key = nacl_public.PublicKey(pk_data["key"].encode("utf-8"), nacl_encoding.Base64Encoder())
+            encrypted = base64.b64encode(nacl_public.SealedBox(pub_key).encrypt(secret_value.encode("utf-8"))).decode("utf-8")
+
+            put_resp = client.put(
+                f"{base_url}/{secret_name}",
+                headers=headers,
+                json={"encrypted_value": encrypted, "key_id": pk_data["key_id"]},
+            )
+            if put_resp.status_code not in (201, 204):
+                return {"ok": False, "detail": f"Secret PUT HTTP {put_resp.status_code}: {put_resp.text[:160]}"}
+            return {"ok": True, "detail": f"Synced {secret_name} to {target_owner}/{target_repo} GitHub Actions Secrets!"}
+    except Exception as exc:
+        return {"ok": False, "detail": str(exc)}
