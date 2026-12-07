@@ -423,6 +423,27 @@ async def webhook_deploy_pull(_ok: None = Depends(verify_webhook_secret)):
     return JSONResponse(res, status_code=200 if res.get("ok") else 500)
 
 
+@app.post("/api/webhooks/sync-youtube-token")
+async def webhook_sync_youtube_token(request: Request, _ok: None = Depends(verify_webhook_secret)):
+    """Allows local scripts/get_youtube_token.py to push a freshly authorized YouTube OAuth token to VM + GitHub."""
+    payload = await request.json()
+    ch_id = str(payload.get("channel_id", "")).strip()
+    ch_title = str(payload.get("channel_title", "Connected Channel")).strip()
+    token_json = str(payload.get("token_json", "")).strip()
+    if not token_json:
+        raise HTTPException(status_code=400, detail="token_json required.")
+    save_youtube_auth(ch_id, ch_title, token_json)
+    settings = get_all_settings()
+    sync_res = sync_github_actions_secret(
+        secret_name="YOUTUBE_TOKEN_JSON",
+        secret_value=token_json,
+        owner=settings.get("github_owner") or env.GITHUB_OWNER,
+        repo=settings.get("github_repo") or env.GITHUB_REPO,
+    )
+    logger.info("Synced YouTube OAuth token via webhook for '%s'; GitHub Secret sync: %s", ch_title, sync_res)
+    return {"ok": True, "channel_id": ch_id, "channel_title": ch_title, "github_sync": sync_res}
+
+
 @app.post("/api/webhooks/job-status")
 async def webhook_job_status(request: Request, _ok: None = Depends(verify_webhook_secret)):
     payload = await request.json()

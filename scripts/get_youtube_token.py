@@ -1,7 +1,12 @@
-"""One-time local YouTube OAuth helper for QuantumFacts (uses http://localhost:8000/oauth/youtube/callback)."""
+"""One-click local YouTube OAuth helper for QuantumFacts.
+Uses your ALREADY-REGISTERED http://localhost:8000/oauth/youtube/callback URI,
+reads YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET automatically from .env,
+and auto-syncs the fresh token to local .env + GitHub Actions Secrets + live GCP VM Dashboard!
+"""
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import webbrowser
@@ -9,10 +14,18 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
 
+import httpx
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
+
+from app.config import env
+from app.github_ops import sync_github_actions_secret
 
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
@@ -31,14 +44,29 @@ def _extract_code(user_input: str) -> str:
     return raw
 
 
+def _update_local_env_token(token_json: str) -> bool:
+    env_path = ROOT_DIR / ".env"
+    if not env_path.exists():
+        return False
+    text = env_path.read_text(encoding="utf-8")
+    new_line = f"YOUTUBE_TOKEN_JSON={token_json}"
+    if re.search(r"^YOUTUBE_TOKEN_JSON=.*$", text, flags=re.MULTILINE):
+        updated = re.sub(r"^YOUTUBE_TOKEN_JSON=.*$", lambda _m: new_line, text, flags=re.MULTILINE)
+    else:
+        updated = text.rstrip("\n") + "\n" + new_line + "\n"
+    env_path.write_text(updated, encoding="utf-8")
+    return True
+
+
 def main() -> None:
-    print("=== QuantumFacts YouTube OAuth Token Generator ===\n")
-    client_id = input("Paste YOUTUBE_CLIENT_ID     : ").strip()
-    client_secret = input("Paste YOUTUBE_CLIENT_SECRET : ").strip()
+    print("=== QuantumFacts 1-Click YouTube OAuth Token Refresher & Auto-Sync ===\n")
+    client_id = (env.YOUTUBE_CLIENT_ID or "").strip() or input("Paste YOUTUBE_CLIENT_ID     : ").strip()
+    client_secret = (env.YOUTUBE_CLIENT_SECRET or "").strip() or input("Paste YOUTUBE_CLIENT_SECRET : ").strip()
     if not client_id or not client_secret:
         print("Error: Both Client ID and Client Secret are required.")
         sys.exit(1)
 
+    print("Loaded YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET automatically from .env!")
     client_config = {
         "web": {
             "client_id": client_id,
@@ -71,13 +99,15 @@ def main() -> None:
                 msg = f"OAuth Error: {auth_code_holder['error']}. Check PowerShell."
             elif "code" in params:
                 auth_code_holder["code"] = params["code"][0]
-                msg = "YouTube Connected Successfully! You can close this tab and return to PowerShell."
+                msg = "YouTube Connected & Syncing to GCP VM + GitHub Secrets! You can close this tab."
             else:
                 msg = "Missing authorization code."
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            self.wfile.write(f"<html><body style='font-family:sans-serif;padding:40px'><h2>{msg}</h2></body></html>".encode("utf-8"))
+            self.wfile.write(
+                f"<html><body style='font-family:sans-serif;padding:40px;background:#0f172a;color:#e2e8f0'><h2>{msg}</h2></body></html>".encode("utf-8")
+            )
 
         def log_message(self, format, *args):  # noqa: A002
             return
@@ -88,8 +118,8 @@ def main() -> None:
     except OSError:
         server = None
 
-    print("\nOpening Google Sign-In in your browser...")
-    print(f"If the browser does not open automatically, copy this link:\n{auth_url}\n")
+    print("\nOpening Google Sign-In in your browser (using http://localhost:8000/oauth/youtube/callback)...")
+    print(f"If your browser doesn't open, click/copy this link:\n{auth_url}\n")
     webbrowser.open(auth_url)
 
     if server is not None:
@@ -101,10 +131,7 @@ def main() -> None:
             sys.exit(1)
         code = auth_code_holder["code"]
     else:
-        print("Note: Local port 8000 is reserved on Windows — using easy copy-URL mode!")
-        print("1. Finish clicking Allow in Google Sign-In.")
-        print("2. Browser will redirect to http://localhost:8000/oauth/youtube/callback?code=... (site can't be reached is NORMAL!).")
-        print("3. Copy the FULL URL from your browser's address bar and paste it below:\n")
+        print("Note: Local port 8000 is busy — copy the FULL http://localhost:8000/oauth/youtube/callback?code=... URL from your browser:")
         pasted = input("Paste redirected URL here: ")
         code = _extract_code(pasted)
         if not code:
@@ -121,23 +148,37 @@ def main() -> None:
     ch_id = items[0]["id"] if items else ""
 
     token_json = creds.to_json()
-    out_file = Path(__file__).resolve().parent.parent / "data" / "youtube_token_secret.txt"
+    out_file = ROOT_DIR / "data" / "youtube_token_secret.txt"
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(token_json, encoding="utf-8")
 
-    copied = False
+    env_ok = _update_local_env_token(token_json)
+    gh_sync = sync_github_actions_secret(secret_name="YOUTUBE_TOKEN_JSON", secret_value=token_json)
+
+    vm_sync_msg = "Skipped (no PUBLIC_BASE_URL)"
+    if env.PUBLIC_BASE_URL and env.PUBLIC_BASE_URL.startswith("https://"):
+        try:
+            r = httpx.post(
+                f"{env.PUBLIC_BASE_URL.rstrip('/')}/api/webhooks/sync-youtube-token",
+                headers={"X-Webhook-Secret": env.DASHBOARD_WEBHOOK_SECRET},
+                json={"channel_id": ch_id, "channel_title": ch_title, "token_json": token_json},
+                timeout=30.0,
+            )
+            vm_sync_msg = f"OK ({r.status_code})" if r.status_code == 200 else f"HTTP {r.status_code}: {r.text[:140]}"
+        except Exception as exc:
+            vm_sync_msg = f"Failed ({exc})"
+
     if os.name == "nt":
         try:
             subprocess.run(["clip"], input=token_json, text=True, check=True)
-            copied = True
         except Exception:
             pass
 
     print("\n============================================================")
-    print(f" CONNECTED CHANNEL: {ch_title} ({ch_id})")
-    print(f" Saved safely to  : {out_file}")
-    if copied:
-        print(" COPIED TO CLIPBOARD! Paste directly into Notepad / GitHub Secrets.")
+    print(f" CONNECTED CHANNEL : {ch_title} ({ch_id})")
+    print(f" Local .env updated: {env_ok}")
+    print(f" GitHub Secret Sync: {gh_sync}")
+    print(f" GCP VM Sync       : {vm_sync_msg}")
     print("============================================================")
 
 
