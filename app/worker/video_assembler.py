@@ -162,44 +162,121 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return out_ass
 
 
-def generate_pov_story_bgm_wav(out_wav: Path, duration_sec: float, bpm: float = 78.0) -> Path:
-    """Warm emotional lo-fi felt-piano + gentle deep sub-bass storytelling score."""
+def generate_genre_bgm_wav(out_wav: Path, duration_sec: float, mood: str = "warm_pov") -> Path:
+    """
+    100% Copyright-Free Procedural Studio Soundtracks tailored per genre:
+      - warm_pov:        Warm emotional lo-fi felt-piano + gentle deep sub-bass (POV Finance)
+      - comedy_jaunty:   Playful light upbeat pizzicato/marimba comedy bounce (Court & Everyday Comedy)
+      - christmas_warm:  Magical festive celesta/bell chimes + warm major chord pad (Christmas Stories & Info)
+      - mystery_tension: Moody cinematic suspense pulse + deep dark minor pad (Tamil Mystery Thriller)
+      - epic_cinematic:  Sweeping inspiring orchestral chord pad (History & World Science)
+    """
     sr = 48000
     dur = max(4.0, float(duration_sec) + 1.0)
     n_samples = int(sr * dur)
     t = np.linspace(0.0, dur, n_samples, endpoint=False, dtype=np.float32)
 
-    beat_dur = 60.0 / bpm
-    bar_dur = beat_dur * 4.0
-    bar_idx = (np.floor(t / bar_dur).astype(np.int32)) % 4
-    bar_t = t - np.floor(t / bar_dur) * bar_dur
+    m = (mood or "warm_pov").strip().lower()
+    if m == "comedy_jaunty":
+        bpm = 112.0
+        beat_dur = 60.0 / bpm
+        bar_dur = beat_dur * 4.0
+        bar_idx = (np.floor(t / bar_dur).astype(np.int32)) % 4
+        beat_idx = np.floor(t / beat_dur).astype(np.int32)
+        beat_t = t - beat_idx * beat_dur
+        # Playful bouncy C -> G -> Am -> F pizzicato bass + light xylophone melody
+        bass_f = np.array([130.81, 196.00, 110.00, 174.61], dtype=np.float32)[bar_idx]
+        pizz_env = np.exp(-beat_t * 11.5) * np.isin(beat_idx % 2, [0, 1]).astype(np.float32)
+        pizz_bass = 0.24 * pizz_env * np.sin(2.0 * np.pi * bass_f * np.where(beat_idx % 2 == 0, 1.0, 1.5) * t)
+        mel_seq = np.array([523.25, 659.25, 587.33, 783.99, 659.25, 523.25, 587.33, 440.00], dtype=np.float32)
+        mel_f = mel_seq[beat_idx % 8]
+        mel_env = (1.0 - np.exp(-beat_t * 60.0)) * np.exp(-beat_t * 14.0) * np.isin(beat_idx % 4, [0, 1, 3]).astype(np.float32)
+        marimba = 0.14 * mel_env * (np.sin(2.0 * np.pi * mel_f * t) + 0.18 * np.sin(2.0 * np.pi * mel_f * 2.0 * t))
+        mix = np.tanh((pizz_bass + marimba) * 0.9) * 0.36
+    elif m == "christmas_warm":
+        bpm = 84.0
+        beat_dur = 60.0 / bpm
+        bar_dur = beat_dur * 4.0
+        bar_idx = (np.floor(t / bar_dur).astype(np.int32)) % 4
+        bar_t = t - np.floor(t / bar_dur) * bar_dur
+        beat_idx = np.floor(t / beat_dur).astype(np.int32)
+        beat_t = t - beat_idx * beat_dur
+        # Warm festive F -> C -> Dm -> Bb major/warm progression + twinkling sleigh-bell celesta
+        roots = np.array([174.61, 130.81, 146.83, 116.54], dtype=np.float32)[bar_idx]
+        thirds = np.array([220.00, 164.81, 174.61, 146.83], dtype=np.float32)[bar_idx]
+        fifths = np.array([261.63, 196.00, 220.00, 174.61], dtype=np.float32)[bar_idx]
+        pad_env = (1.0 - np.exp(-bar_t * 3.5)) * np.exp(-bar_t * 0.28)
+        warm_pad = pad_env * (
+            0.20 * np.sin(2.0 * np.pi * roots * t)
+            + 0.15 * np.sin(2.0 * np.pi * thirds * t)
+            + 0.13 * np.sin(2.0 * np.pi * fifths * t)
+        )
+        bell_ratios = np.array([4.0, 5.0, 6.0, 5.0], dtype=np.float32)
+        bell_f = roots * bell_ratios[beat_idx % 4]
+        bell_env = (1.0 - np.exp(-beat_t * 80.0)) * np.exp(-beat_t * 5.2) * np.isin(beat_idx % 4, [0, 2, 3]).astype(np.float32)
+        celesta = 0.085 * bell_env * (np.sin(2.0 * np.pi * bell_f * t) + 0.25 * np.sin(2.0 * np.pi * bell_f * 2.0 * t))
+        mix = np.tanh((warm_pad + celesta) * 0.85) * 0.40
+    elif m == "mystery_tension":
+        bpm = 72.0
+        beat_dur = 60.0 / bpm
+        bar_dur = beat_dur * 4.0
+        bar_idx = (np.floor(t / bar_dur).astype(np.int32)) % 4
+        bar_t = t - np.floor(t / bar_dur) * bar_dur
+        beat_idx = np.floor(t / beat_dur).astype(np.int32)
+        beat_t = t - beat_idx * beat_dur
+        # Atmospheric dark D-minor suspense drone + soft ticking heartbeat pulse
+        roots = np.array([73.42, 73.42, 65.41, 69.30], dtype=np.float32)[bar_idx]
+        mids = np.array([220.00, 233.08, 196.00, 207.65], dtype=np.float32)[bar_idx]
+        drone_env = (1.0 - np.exp(-bar_t * 2.2)) * np.exp(-bar_t * 0.18)
+        drone = drone_env * (0.24 * np.sin(2.0 * np.pi * roots * t) + 0.10 * np.sin(2.0 * np.pi * mids * t))
+        pulse = 0.14 * np.exp(-beat_t * 16.0) * np.sin(2.0 * np.pi * (roots * 2.0) * t)
+        mix = np.tanh((drone + pulse) * 0.85) * 0.38
+    elif m == "epic_cinematic":
+        bpm = 76.0
+        beat_dur = 60.0 / bpm
+        bar_dur = beat_dur * 4.0
+        bar_idx = (np.floor(t / bar_dur).astype(np.int32)) % 4
+        bar_t = t - np.floor(t / bar_dur) * bar_dur
+        roots = np.array([110.00, 98.00, 87.31, 98.00], dtype=np.float32)[bar_idx]
+        fifths = roots * 1.5
+        octs = roots * 2.0
+        swell = (1.0 - np.exp(-bar_t * 2.8)) * np.exp(-bar_t * 0.24)
+        strings = swell * (
+            0.22 * np.sin(2.0 * np.pi * roots * t)
+            + 0.16 * np.sin(2.0 * np.pi * fifths * t)
+            + 0.12 * np.sin(2.0 * np.pi * octs * t)
+        )
+        mix = np.tanh(strings * 0.85) * 0.40
+    else:
+        # Default warm_pov felt-piano + gentle sub-bass
+        bpm = 78.0
+        beat_dur = 60.0 / bpm
+        bar_dur = beat_dur * 4.0
+        bar_idx = (np.floor(t / bar_dur).astype(np.int32)) % 4
+        bar_t = t - np.floor(t / bar_dur) * bar_dur
+        bass_roots = np.array([110.00, 87.31, 130.81, 98.00], dtype=np.float32)
+        mid_notes = np.array([261.63, 220.00, 293.66, 246.94], dtype=np.float32)
+        top_notes = np.array([329.63, 329.63, 392.00, 329.63], dtype=np.float32)
+        root_f = bass_roots[bar_idx]
+        mid_f = mid_notes[bar_idx]
+        top_f = top_notes[bar_idx]
+        chord_env = (1.0 - np.exp(-bar_t * 14.0)) * np.exp(-bar_t * 0.72)
+        piano = chord_env * (
+            0.22 * np.sin(2.0 * np.pi * root_f * 2.0 * t)
+            + 0.16 * np.sin(2.0 * np.pi * mid_f * t)
+            + 0.12 * np.sin(2.0 * np.pi * top_f * t)
+            + 0.04 * np.sin(4.0 * np.pi * mid_f * t)
+        )
+        pad_env = (1.0 - np.exp(-bar_t * 4.0)) * np.exp(-bar_t * 0.25)
+        sub_pad = 0.18 * pad_env * np.sin(2.0 * np.pi * root_f * t)
+        beat_idx = np.floor(t / beat_dur).astype(np.int32)
+        beat_t = t - beat_idx * beat_dur
+        arp_ratios = np.array([2.0, 2.5, 3.0, 2.5], dtype=np.float32)
+        arp_f = mid_f * arp_ratios[beat_idx % 4]
+        arp_env = np.exp(-beat_t * 4.2) * np.isin(beat_idx % 4, [0, 2, 3]).astype(np.float32)
+        arp = 0.055 * arp_env * np.sin(2.0 * np.pi * arp_f * t)
+        mix = np.tanh((piano + sub_pad + arp) * 0.85) * 0.42
 
-    bass_roots = np.array([110.00, 87.31, 130.81, 98.00], dtype=np.float32)
-    mid_notes = np.array([261.63, 220.00, 293.66, 246.94], dtype=np.float32)
-    top_notes = np.array([329.63, 329.63, 392.00, 329.63], dtype=np.float32)
-
-    root_f = bass_roots[bar_idx]
-    mid_f = mid_notes[bar_idx]
-    top_f = top_notes[bar_idx]
-
-    chord_env = (1.0 - np.exp(-bar_t * 14.0)) * np.exp(-bar_t * 0.72)
-    piano = chord_env * (
-        0.22 * np.sin(2.0 * np.pi * root_f * 2.0 * t)
-        + 0.16 * np.sin(2.0 * np.pi * mid_f * t)
-        + 0.12 * np.sin(2.0 * np.pi * top_f * t)
-        + 0.04 * np.sin(4.0 * np.pi * mid_f * t)
-    )
-    pad_env = (1.0 - np.exp(-bar_t * 4.0)) * np.exp(-bar_t * 0.25)
-    sub_pad = 0.18 * pad_env * np.sin(2.0 * np.pi * root_f * t)
-
-    beat_idx = np.floor(t / beat_dur).astype(np.int32)
-    beat_t = t - beat_idx * beat_dur
-    arp_ratios = np.array([2.0, 2.5, 3.0, 2.5], dtype=np.float32)
-    arp_f = mid_f * arp_ratios[beat_idx % 4]
-    arp_env = np.exp(-beat_t * 4.2) * np.isin(beat_idx % 4, [0, 2, 3]).astype(np.float32)
-    arp = 0.055 * arp_env * np.sin(2.0 * np.pi * arp_f * t)
-
-    mix = np.tanh((piano + sub_pad + arp) * 0.85) * 0.42
     fade_n = min(int(sr * 1.5), n_samples // 4)
     mix[:fade_n] *= np.linspace(0.0, 1.0, fade_n, dtype=np.float32)
     mix[-fade_n:] *= np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
@@ -213,6 +290,10 @@ def generate_pov_story_bgm_wav(out_wav: Path, duration_sec: float, bpm: float = 
         wf.setframerate(sr)
         wf.writeframes(stereo.tobytes())
     return out_wav
+
+
+def generate_pov_story_bgm_wav(out_wav: Path, duration_sec: float, bpm: float = 78.0) -> Path:
+    return generate_genre_bgm_wav(out_wav, duration_sec, mood="warm_pov")
 
 
 def _load_oversampled_canvas(image_path: Path, out_w: int, out_h: int, margin_scale: float = 1.12) -> np.ndarray:
@@ -536,6 +617,7 @@ def concatenate_clips(
     srt_path: Path | None = None,
     add_ambient_pad: bool = True,
     smooth_xfade: bool = True,
+    bgm_mood: str = "warm_pov",
 ) -> Path:
     """Assemble all multi-beat scene clips via hierarchical cross-dissolves + warm POV felt-piano BGM."""
     if not clip_paths:
@@ -585,14 +667,15 @@ def concatenate_clips(
 
     if add_ambient_pad:
         total_dur = probe_media_duration(raw_merged)
-        bgm_wav = generate_pov_story_bgm_wav(out_mp4.parent / f"{out_mp4.stem}_pov_bgm.wav", total_dur)
+        bgm_wav = generate_genre_bgm_wav(out_mp4.parent / f"{out_mp4.stem}_bgm.wav", total_dur, mood=bgm_mood)
+        bgm_vol = "0.09" if bgm_mood == "comedy_jaunty" else "0.11"
         try:
             cmd = [
                 "ffmpeg", "-y",
                 "-i", str(raw_merged),
                 "-i", str(bgm_wav),
                 "-filter_complex",
-                "[1:a]volume=0.11[bgm];"
+                f"[1:a]volume={bgm_vol}[bgm];"
                 "[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-15:TP=-1.5:LRA=8[aout]",
                 "-map", "0:v",
                 "-map", "[aout]",

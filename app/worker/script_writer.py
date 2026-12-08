@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from app.genres import CHARACTER_VOICE_ROLES, get_effective_episode_format, get_genre
 from app.worker.news_finder import NewsStory
 
 logger = logging.getLogger("tamil_studio.script")
@@ -229,31 +230,41 @@ def _normalize_scene(sc: dict[str, Any], idx: int, story: NewsStory) -> dict[str
     sc["metric_value"] = str(sc.get("metric_value") or "").strip()[:28]
     sc["rule_tag"] = str(sc.get("rule_tag") or "").strip()[:28]
     sc["rule_text"] = str(sc.get("rule_text") or "").strip()[:90]
+    sc["speaker"] = str(sc.get("speaker") or "").strip()[:36]
+    role = str(sc.get("speaker_voice_role") or "").strip()
+    sc["speaker_voice_role"] = role if role in CHARACTER_VOICE_ROLES else ""
+    sfx = str(sc.get("sfx_cue") or "none").strip().lower()
+    sc["sfx_cue"] = sfx if sfx in ("gavel", "rimshot", "chime", "suspense_hit", "whoosh", "none") else "none"
+    sc["skip_motion_beat"] = bool(sc.get("skip_motion_beat", False))
 
     mb = sc.get("motion_beat")
-    if not isinstance(mb, dict) or mb.get("kind") not in ("question", "comparison_chart", "expense_meter", "rule_reveal"):
-        # Synthesize a meaningful animated beat so EVERY statement ALWAYS has 2-3 animations!
+    if sc["skip_motion_beat"]:
+        sc["motion_beat"] = None
+    elif not isinstance(mb, dict) or mb.get("kind") not in ("question", "comparison_chart", "expense_meter", "rule_reveal"):
+        # Synthesize a meaningful animated beat so documentary/POV scenes ALWAYS have dynamic motion graphics!
         if sc["rule_tag"] or sc["rule_text"]:
             mb = {
                 "kind": "rule_reveal",
-                "rule_tag": sc["rule_tag"] or f"KEY LESSON",
+                "rule_tag": sc["rule_tag"] or "KEY INSIGHT",
                 "title": sc["rule_text"] or story.title[:42],
-                "rule_detail": sc["metric_value"] or "Real financial wisdom beats surface salary.",
+                "rule_detail": sc["metric_value"] or story.title[:70],
             }
         elif "?" in sc["narration"] or idx in (1, 2):
             mb = {
                 "kind": "question",
-                "subtitle": "BURNING QUESTION",
+                "subtitle": "KEY QUESTION",
                 "question_text": (sc["caption_tanglish"].split("?")[0].strip()[-68:] + "?") if "?" in sc["caption_tanglish"] else story.title[:68],
             }
         else:
             mb = {
                 "kind": "rule_reveal",
-                "rule_tag": sc["metric_label"] or "REALITY CHECK",
+                "rule_tag": sc["metric_label"] or "FASCINATING FACT",
                 "title": sc["metric_value"] or story.title[:42],
-                "rule_detail": sc["rule_text"] or "Look beyond the surface numbers.",
+                "rule_detail": sc["rule_text"] or story.title[:70],
             }
-    sc["motion_beat"] = mb
+        sc["motion_beat"] = mb
+    else:
+        sc["motion_beat"] = mb
     return sc
 
 
@@ -544,9 +555,704 @@ def _fallback_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, 
     )
 
 
+def _format_series_continuity(config: dict[str, Any], genre: dict[str, Any]) -> str:
+    ep_num = int(config.get("episode_number") or 0)
+    past_eps = list(config.get("series_past_episodes") or [])[-5:]
+    char_bible = str(config.get("series_character_bible") or genre.get("default_character_bible") or "").strip()
+    parts: list[str] = []
+    if genre.get("is_series") and ep_num > 0:
+        parts.append(f"SERIES CONTINUITY: This is **Part {ep_num}** of the ongoing '{genre['name']}' series! Include 'Part {ep_num}' naturally in youtube_title and short_title.")
+    if char_bible:
+        parts.append(f"RECURRING CHARACTER & SET BIBLE (MUST stay visually identical across every single shot!):\n{char_bible}")
+    if past_eps:
+        recap_lines = "; ".join(f"Part {p.get('episode')}: {p.get('title')}" for p in past_eps)
+        parts.append(f"PREVIOUS EPISODES (do NOT repeat these cases/plots; optional subtle 1-line callback allowed): {recap_lines}")
+    return "\n".join(parts)
+
+
+CINEMA_DIALOGUE_SCENE_SCHEMA = """Each scene object in "scenes" MUST contain ALL of these fields:
+{
+  "scene_number": 1,
+  "speaker": "Exact character speaking in this shot (e.g. Judge Sundaram, Constable Velu, Lawyer Meena, Accused Mani, Narrator, Joseph, Mary, Inspector Raghavan)",
+  "speaker_voice_role": "elder_male | authority_male | cheeky_male | normal_male | warm_female | energetic_female",
+  "emotion": "shocked_hook | pov_emotional | curious_question | dramatic_twist | excited_reveal | wisdom_rule | punchy_outro",
+  "sfx_cue": "gavel | rimshot | chime | suspense_hit | whoosh | none",
+  "skip_motion_beat": true,
+  "narration": "Pure spoken Tamil dialogue ONLY for this speaking character (NO speaker name prefix like 'Judge:' inside narration! Natural colloquial Tamil with ellipses '...' for comic/emotional timing!)",
+  "caption_tanglish": "Exact clean Romanized Tanglish matching narration verbatim (Latin + ₹ ONLY!)",
+  "visual_prompt_1": "Opening PHOTOREALISTIC 4K Tamil live-action cinema medium close-up of the SPEAKING character in the exact recurring set — vivid facial expression, natural gesture, authentic costume from character_bible. ZERO text, ZERO letters, ZERO watermarks!",
+  "visual_prompt_2": "SECOND distinct photorealistic live-action reverse-shot / reaction shot (e.g. wide 2-shot or close-up reaction of the listening character squinting in shock or laughing). ZERO text, ZERO watermarks!",
+  "visual_prompt_3": "Optional THIRD distinct camera angle in the same scene (e.g. dramatic over-the-shoulder or prop close-up like wooden gavel / Christmas glowing star / clue). ZERO text!",
+  "metric_label": "Optional tiny upper-right role badge in English/Latin ONLY (e.g. JUDGE SUNDARAM or CASE FILE) or empty string",
+  "metric_value": "",
+  "rule_tag": "",
+  "rule_text": "",
+  "stock_query_1": "2-3 concrete English cinema nouns (e.g. wooden courtroom gavel or warm christmas lights)",
+  "stock_query_2": "2-3 concrete English cinema nouns"
+}"""
+
+
+async def _generate_comedy_skit_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
+    """
+    Generates a fast-paced, multi-character realistic Tamil Comedy Series screenplay
+    (Court Comedy / Everyday Doctor-Office-School Comedy / Family & Tea-Shop Comedy)
+    matching the pacing, character consistency & twist verdict of viral Tamil AI comedy skits!
+    """
+    genre = get_genre(config.get("content_mode", "tamil_court_comedy"))
+    lang_guide = _lang_instructions(config.get("language", "ta"))
+    ep_fmt = get_effective_episode_format(genre["id"], config.get("episode_format", "auto_by_genre"))
+    ep_num = int(config.get("episode_number") or 1)
+    continuity = _format_series_continuity(config, genre)
+    is_deep = ep_fmt == "deep_8_10m"
+    mode = config.get("video_mode", "both")
+
+    char_bible_default = str(config.get("series_character_bible") or genre.get("default_character_bible") or "")
+    comedy_rules = (
+        f"GENRE: {genre['name']} — {genre['description']}\n"
+        f"VISUAL WORLD: {genre['visual_world_cue']}\n"
+        "COMEDY SCREENPLAY RULES:\n"
+        "- Write hilarious, clean, clever Tamil SILĒDAI (wordplay/puns), KADI JOKES, and absurd everyday logic!\n"
+        "- EVERY scene is spoken by ONE specific character so the camera cuts shot/reverse-shot cleanly AND Gemini TTS switches to that character's distinct voice!\n"
+        "- Rotate speakers rapidly (Judge -> Constable -> Accused -> Lawyer -> Judge -> Witness -> Judge twist verdict!).\n"
+        "- NEVER put the speaker's name inside 'narration' — put ONLY the pure spoken Tamil lines!\n"
+        "- Build tension across funny absurd arguments, then deliver an UNFORGETTABLE UNEXPECTED TWIST / VERDICT punchline at the climax!\n"
+        "- Use 'sfx_cue': 'gavel' on Judge's big calls/verdict, 'rimshot' on sharp kadi-joke punchlines, 'none' on normal lines.\n"
+        "- ALWAYS set 'skip_motion_beat': true on comedy scenes so it plays like a pure realistic Tamil comedy short film (NO finance charts!).\n"
+    )
+
+    long_scenes: list[dict[str, Any]] = []
+    meta_src: dict[str, Any] = {}
+
+    if mode in ("long", "both"):
+        if is_deep:
+            # 2-Act 16-scene (~7-9 min) Comedy Episode with Double Twist / Extended Cross-Examination!
+            p1 = f"""You are writing ACT 1 (Opening Cold Hook, Hilarious Setup & Rapid Cross-Examination — Scenes 1 to 8) of a 8-minute realistic Tamil comedy series episode!
+TOPIC: {story.title}
+PREMISE: {story.summary}
+{continuity}
+{comedy_rules}
+{lang_guide}
+
+WRITE EXACTLY 8 SCENES (42-60 spoken Tamil words each, alternating speakers sharply):
+- Scene 1: Instant funny cold-open hook (0.0s, zero greetings!) launching straight into the bizarre dispute/situation!
+- Scenes 2-7: Escalating hilarious multi-character debate filled with Tamil siledai puns, innocent absurd logic, and stunned reactions!
+- Scene 8: Mid-episode cliffhanger objection / shocking twist piece of evidence leading straight into Act 2!
+
+{CINEMA_DIALOGUE_SCENE_SCHEMA}
+
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "Viral Tamil comedy title with emoji & Part {ep_num} (max 92 chars)",
+  "youtube_description": "Fun bilingual Tamil + English comedy episode synopsis",
+  "tags": ["TamilComedy", "TamilCourtComedy", "AIComedyTamil", "SiledaiJokes", "KadiJokes", "QuantumFacts"],
+  "thumbnail_headline": "Punchy 3-5 word Tanglish/English hook (Latin ONLY, e.g. UNEXPECTED THEERPPU PART {ep_num}!)",
+  "thumbnail_left_badge": "CASE OPEN",
+  "thumbnail_right_badge": "PART {ep_num}",
+  "short_title": "Hilarious Tamil Comedy Twist - Part {ep_num} #Shorts",
+  "episode_summary": "1-sentence recap of this episode's plot & twist for future Part {ep_num + 1} continuity",
+  "scenes": [ ...EXACTLY 8 SCENES... ]
+}}"""
+            act1 = await _call_llm_json(p1, config)
+            meta_src = act1
+            s1 = act1.get("scenes") or []
+            recap = " ".join(f"{s.get('speaker', '')}: {str(s.get('caption_tanglish') or '')[:110]}" for s in s1[-3:])
+            p2 = f"""Continue and finish ACT 2 (Climax Arguments, Unexpected Twist Verdict & Hilarious Ending — Scenes 9 to 16) of the EXACT SAME Tamil comedy episode!
+TOPIC: {story.title}
+{continuity}
+WHERE ACT 1 ENDED: {recap}
+{comedy_rules}
+{lang_guide}
+
+WRITE EXACTLY 8 SCENES (42-60 spoken Tamil words each):
+- Scenes 9-12: Hilarious escalation where both sides dig themselves deeper with clever Tamil wordplay!
+- Scenes 13-15: The UNEXPECTED TWIST VERDICT / PUNCHLINE — at first the characters celebrate thinking they won, then the hilarious real meaning hits them! (sfx_cue='gavel' or 'rimshot'!)
+- Scene 16: Comedic stunned reaction + crisp closing laugh teasing Part {ep_num + 1} and asking viewers in Tamil which side was funnier!
+
+{CINEMA_DIALOGUE_SCENE_SCHEMA}
+Return ONLY valid JSON: {{ "scenes": [ ...EXACTLY 8 SCENES (scene_number 9..16)... ] }}"""
+            act2 = await _call_llm_json(p2, config)
+            long_scenes = list(s1) + list(act2.get("scenes") or [])
+        else:
+            # Focused 3-4 minute episode (EXACTLY 10 crisp scenes, 28-44 words each -> ~3m15s–4m00s matching EUWxYdeXmY8!)
+            p_focus = f"""You are writing a FULL 3.5-minute realistic Tamil comedy episode (EXACTLY 10 crisp multi-character scenes — matching the tight 3:27 pacing of viral Tamil court comedy!)
+TOPIC: {story.title}
+PREMISE: {story.summary}
+{continuity}
+{comedy_rules}
+{lang_guide}
+
+WRITE EXACTLY 10 SCENES (28-44 spoken Tamil words EACH, switching speaking character almost every scene!):
+- Scene 1: Instant cold-open conflict hook (0.0s, zero greeting!).
+- Scenes 2-4: First bizarre argument & witty cross-questioning with Tamil wordplay.
+- Scenes 5-7: Counter-argument & hilarious witness/evidence twist that confuses the room.
+- Scenes 8-9: The UNEXPECTED TWIST VERDICT / PUNCHLINE — characters momentarily celebrate, then get hit with the hilarious real meaning! (use sfx_cue='gavel' or 'rimshot'!)
+- Scene 10: Priceless final comedic reaction + warm 1-line teaser for Part {ep_num + 1}!
+
+{CINEMA_DIALOGUE_SCENE_SCHEMA}
+
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "Viral Tamil comedy title with emoji & Part {ep_num} (max 92 chars)",
+  "youtube_description": "Fun bilingual Tamil + English comedy episode synopsis",
+  "tags": ["TamilComedy", "TamilCourtComedy", "AIComedyTamil", "SiledaiJokes", "KadiJokes", "QuantumFacts"],
+  "thumbnail_headline": "Punchy 3-5 word Tanglish/English hook (Latin ONLY, e.g. UNEXPECTED THEERPPU PART {ep_num}!)",
+  "thumbnail_left_badge": "COMEDY SKIT",
+  "thumbnail_right_badge": "PART {ep_num}",
+  "short_title": "Hilarious Tamil Comedy Twist - Part {ep_num} #Shorts",
+  "episode_summary": "1-sentence recap of this episode's plot & twist for future Part {ep_num + 1} continuity",
+  "scenes": [ ...EXACTLY 10 SCENES... ]
+}}"""
+            meta_src = await _call_llm_json(p_focus, config)
+            long_scenes = list(meta_src.get("scenes") or [])
+
+    # Punchy 6-scene (~50s) Vertical Short (either standalone or best highlight cut!)
+    short_scenes: list[dict[str, Any]] = []
+    if mode in ("short", "both"):
+        short_prompt = f"""Write a super-punchy 50-second vertical Tamil Comedy Short (EXACTLY 6 fast scenes, 14-20 words EACH!) with rapid multi-character banter and a killer twist punchline!
+TOPIC: {story.title}
+PREMISE: {story.summary}
+{continuity}
+{comedy_rules}
+{lang_guide}
+
+Structure of the 6 fast scenes:
+- Scene 1: Instant hilarious accusation/problem hook!
+- Scenes 2-4: Rapid-fire back-and-forth wordplay exchanges switching speakers every scene!
+- Scene 5: The UNEXPECTED TWIST PUNCHLINE (sfx_cue='gavel' or 'rimshot')!
+- Scene 6: Shocked reaction & 'Wait for Part {ep_num + 1}!' punchy closer!
+
+{CINEMA_DIALOGUE_SCENE_SCHEMA}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "Hilarious Tamil Comedy - Part {ep_num}",
+  "thumbnail_headline": "UNEXPECTED TWIST PART {ep_num}!",
+  "thumbnail_left_badge": "COMEDY",
+  "thumbnail_right_badge": "PART {ep_num}",
+  "short_title": "Unexpected Tamil Comedy Twist - Part {ep_num} #Shorts",
+  "episode_summary": "Short comedy episode Part {ep_num} recap",
+  "scenes": [ ...EXACTLY 6 SCENES... ]
+}}"""
+        try:
+            short_res = await _call_llm_json(short_prompt, config)
+            short_scenes = list(short_res.get("scenes") or [])
+            if not meta_src:
+                meta_src = short_res
+        except Exception as exc:
+            logger.warning("Dedicated comedy Short LLM failed (%s); selecting peak scenes from Long.", exc)
+            if long_scenes:
+                picks = [0, 1, 3, max(0, len(long_scenes) - 3), max(0, len(long_scenes) - 2), len(long_scenes) - 1]
+                short_scenes = [long_scenes[i] for i in dict.fromkeys(min(p, len(long_scenes) - 1) for p in picks)]
+
+    if not long_scenes and short_scenes:
+        long_scenes = list(short_scenes)
+
+    return {
+        "character_bible": str(meta_src.get("character_bible") or char_bible_default),
+        "youtube_title": meta_src.get("youtube_title", f"{story.title[:82]}"),
+        "youtube_description": meta_src.get("youtube_description", story.summary or story.title),
+        "tags": meta_src.get("tags", ["TamilComedy", "AIComedyTamil", "SiledaiJokes", "QuantumFacts"]),
+        "thumbnail_headline": meta_src.get("thumbnail_headline", f"UNEXPECTED TWIST PART {ep_num}!"),
+        "thumbnail_left_badge": meta_src.get("thumbnail_left_badge", genre["short_name"].upper()[:18]),
+        "thumbnail_right_badge": meta_src.get("thumbnail_right_badge", f"PART {ep_num}"),
+        "short_title": meta_src.get("short_title", f"{story.title[:70]} #Shorts"),
+        "episode_summary": meta_src.get("episode_summary", story.summary[:220]),
+        "scenes": long_scenes,
+        "short_scenes": short_scenes or long_scenes[:6],
+    }
+
+
+async def _generate_story_drama_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
+    """
+    Generates cinematic multi-speaker Tamil Story Dramas:
+      - Christmas Heartwarming & Miracle Stories (emotional warmth, festive glow, kindness & miracles!)
+      - Tamil Mystery & Plot-Twist Short Stories (neo-noir suspense, detective clues & shocking twist!)
+    """
+    genre = get_genre(config.get("content_mode", "christmas_stories"))
+    lang_guide = _lang_instructions(config.get("language", "ta"))
+    ep_fmt = get_effective_episode_format(genre["id"], config.get("episode_format", "auto_by_genre"))
+    ep_num = int(config.get("episode_number") or 1)
+    continuity = _format_series_continuity(config, genre)
+    is_deep = ep_fmt == "deep_8_10m"
+    mode = config.get("video_mode", "both")
+    is_christmas = genre["id"] == "christmas_stories"
+    char_bible_default = str(config.get("series_character_bible") or genre.get("default_character_bible") or "")
+
+    drama_rules = (
+        f"GENRE: {genre['name']} — {genre['description']}\n"
+        f"VISUAL WORLD: {genre['visual_world_cue']}\n"
+        "CINEMATIC STORY DRAMA RULES:\n"
+        + (
+            "- Blend a warm Tamil Narrator ('warm_female' or 'authority_male') with REALISTIC CHARACTER DIALOGUE SCENES ('elder_male', 'warm_female', 'cheeky_male', 'normal_male')!\n"
+            "- Evoke genuine December Christmas warmth: twinkling paper stars, rain-kissed evening streets, kindness, family love, hope, and an unforgettable heartwarming miracle!\n"
+            "- Use sfx_cue='chime' on magical turning-point/miracle scenes, 'none' elsewhere.\n"
+            if is_christmas
+            else
+            "- Blend gripping detective interrogation dialogue (Inspector Raghavan='authority_male', Anitha='energetic_female', Witness/Suspect='elder_male'/'cheeky_male') with taut narrator tension!\n"
+            "- Plant 2 subtle visual clues early, then expose the shocking twist at the climax! Use sfx_cue='suspense_hit' on clue reveals and the twist.\n"
+        )
+        + "- NEVER prefix narration with speaker names. Set 'skip_motion_beat': true on all drama scenes so it plays like a pure realistic Tamil short film (NO finance charts!).\n"
+    )
+
+    long_scenes: list[dict[str, Any]] = []
+    meta_src: dict[str, Any] = {}
+
+    if mode in ("long", "both"):
+        n_scenes = 14 if is_deep else 9
+        words_range = "55-75" if is_deep else "38-52"
+        if is_deep:
+            p1 = f"""Write ACT 1 (Scenes 1 to 7 of 14, {words_range} words each) of an 8-minute realistic cinematic Tamil {genre['name']} episode!
+TOPIC: {story.title}
+PREMISE: {story.summary}
+{continuity}
+{drama_rules}
+{lang_guide}
+{CINEMA_DIALOGUE_SCENE_SCHEMA}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "High-CTR emotional/gripping Tamil title with Part {ep_num} (max 92 chars)",
+  "youtube_description": "Engaging 2-paragraph Tamil + English story description",
+  "tags": {json.dumps([t.lstrip('#') for t in genre.get('hashtags', '').split() if t][:6])},
+  "thumbnail_headline": "Short emotional 4-5 word Tanglish/English hook (Latin ONLY!)",
+  "thumbnail_left_badge": "{('CHRISTMAS STORY' if is_christmas else 'TAMIL MYSTERY')}",
+  "thumbnail_right_badge": "PART {ep_num}",
+  "short_title": "{story.title[:70]} #Shorts",
+  "episode_summary": "1-sentence recap for Part {ep_num + 1} continuity",
+  "scenes": [ ...EXACTLY 7 SCENES... ]
+}}"""
+            act1 = await _call_llm_json(p1, config)
+            meta_src = act1
+            s1 = act1.get("scenes") or []
+            recap = " ".join(str(s.get("caption_tanglish") or "")[:120] for s in s1[-2:])
+            p2 = f"""Finish ACT 2 (Scenes 8 to 14, {words_range} words each) — deliver the emotional climax, unforgettable twist/miracle, and a warm complete ending (NEVER abrupt)!
+TOPIC: {story.title}
+{continuity}
+WHERE ACT 1 ENDED: {recap}
+{drama_rules}
+{lang_guide}
+{CINEMA_DIALOGUE_SCENE_SCHEMA}
+Return ONLY valid JSON: {{ "scenes": [ ...EXACTLY 7 SCENES (scene_number 8..14)... ] }}"""
+            act2 = await _call_llm_json(p2, config)
+            long_scenes = list(s1) + list(act2.get("scenes") or [])
+        else:
+            p_focus = f"""Write a COMPLETE 4-minute realistic cinematic Tamil {genre['name']} short film (EXACTLY {n_scenes} scenes, {words_range} words EACH!) with a deeply satisfying complete arc!
+TOPIC: {story.title}
+PREMISE: {story.summary}
+{continuity}
+{drama_rules}
+{lang_guide}
+{CINEMA_DIALOGUE_SCENE_SCHEMA}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "High-CTR emotional/gripping Tamil title with Part {ep_num} (max 92 chars)",
+  "youtube_description": "Engaging 2-paragraph Tamil + English story description",
+  "tags": {json.dumps([t.lstrip('#') for t in genre.get('hashtags', '').split() if t][:6])},
+  "thumbnail_headline": "Short emotional 4-5 word Tanglish/English hook (Latin ONLY!)",
+  "thumbnail_left_badge": "{('CHRISTMAS MIRACLE' if is_christmas else 'TWIST MYSTERY')}",
+  "thumbnail_right_badge": "PART {ep_num}",
+  "short_title": "{story.title[:70]} #Shorts",
+  "episode_summary": "1-sentence recap for Part {ep_num + 1} continuity",
+  "scenes": [ ...EXACTLY {n_scenes} SCENES... ]
+}}"""
+            meta_src = await _call_llm_json(p_focus, config)
+            long_scenes = list(meta_src.get("scenes") or [])
+
+    short_scenes: list[dict[str, Any]] = []
+    if mode in ("short", "both"):
+        sp = f"""Write a COMPLETE, deeply moving/gripping 52-second vertical Tamil Short (EXACTLY 6 scenes, 16-22 words EACH!) with multi-speaker voices and a complete unforgettable ending!
+TOPIC: {story.title}
+PREMISE: {story.summary}
+{continuity}
+{drama_rules}
+{lang_guide}
+{CINEMA_DIALOGUE_SCENE_SCHEMA}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "{story.title[:80]}",
+  "thumbnail_headline": "{('CHRISTMAS MIRACLE!' if is_christmas else 'SHOCKING TWIST!')}",
+  "thumbnail_left_badge": "{genre['short_name'].upper()[:16]}",
+  "thumbnail_right_badge": "PART {ep_num}",
+  "short_title": "{story.title[:70]} #Shorts",
+  "episode_summary": "Short story Part {ep_num} recap",
+  "scenes": [ ...EXACTLY 6 SCENES... ]
+}}"""
+        try:
+            short_res = await _call_llm_json(sp, config)
+            short_scenes = list(short_res.get("scenes") or [])
+            if not meta_src:
+                meta_src = short_res
+        except Exception as exc:
+            logger.warning("Dedicated drama Short failed (%s); selecting key scenes from Long.", exc)
+            if long_scenes:
+                picks = [0, 1, max(0, len(long_scenes) // 2), max(0, len(long_scenes) - 2), len(long_scenes) - 1]
+                short_scenes = [long_scenes[i] for i in dict.fromkeys(min(p, len(long_scenes) - 1) for p in picks)]
+
+    if not long_scenes and short_scenes:
+        long_scenes = list(short_scenes)
+
+    return {
+        "character_bible": str(meta_src.get("character_bible") or char_bible_default),
+        "youtube_title": meta_src.get("youtube_title", story.title[:88]),
+        "youtube_description": meta_src.get("youtube_description", story.summary or story.title),
+        "tags": meta_src.get("tags", [t.lstrip("#") for t in genre.get("hashtags", "").split() if t] or ["QuantumFacts"]),
+        "thumbnail_headline": meta_src.get("thumbnail_headline", story.title[:36]),
+        "thumbnail_left_badge": meta_src.get("thumbnail_left_badge", genre["short_name"].upper()[:16]),
+        "thumbnail_right_badge": meta_src.get("thumbnail_right_badge", f"PART {ep_num}"),
+        "short_title": meta_src.get("short_title", f"{story.title[:70]} #Shorts"),
+        "episode_summary": meta_src.get("episode_summary", story.summary[:220]),
+        "scenes": long_scenes,
+        "short_scenes": short_scenes or long_scenes[:6],
+    }
+
+
+async def _generate_documentary_info_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
+    """
+    Generates realistic 4K cinema documentary/explainer episodes for:
+      - Christmas Facts, History & Traditions Explained (christmas_info)
+      - Amazing World & Science Facts (world_amazing_realistic)
+      - Untold Tamil & World History / Legends (tamil_history_biographies)
+      - AI, Tech & Future Explained (ai_tech_future)
+    Uses genre-authentic animated fact/timeline/comparison beats (ZERO irrelevant finance jargon!).
+    """
+    genre = get_genre(config.get("content_mode", "christmas_info"))
+    lang_guide = _lang_instructions(config.get("language", "ta"))
+    ep_fmt = get_effective_episode_format(genre["id"], config.get("episode_format", "auto_by_genre"))
+    ep_num = int(config.get("episode_number") or 0)
+    continuity = _format_series_continuity(config, genre)
+    is_deep = ep_fmt == "deep_8_10m"
+    mode = config.get("video_mode", "both")
+    char_bible_default = str(config.get("series_character_bible") or genre.get("default_character_bible") or "")
+    part_suffix = f" - Part {ep_num}" if (genre.get("is_series") and ep_num > 0) else ""
+
+    doc_rules = (
+        f"GENRE: {genre['name']} — {genre['description']}\n"
+        f"VISUAL WORLD: {genre['visual_world_cue']}\n"
+        "REALISTIC DOCUMENTARY RULES:\n"
+        "- Present real, accurate, mind-blowing facts, history, science, and traditions in warm, engaging spoken Tamil!\n"
+        "- NEVER insert unrelated salary/EMI/SIP finance examples — ALL motion_beat cards (question / comparison_chart / expense_meter / rule_reveal) MUST showcase real facts, dates, timelines, countries, speeds, or key takeaways from THIS topic!\n"
+        "- Every visual_prompt MUST describe photorealistic 4K live-action cinema footage matching the topic's exact era and location.\n"
+    )
+
+    long_scenes: list[dict[str, Any]] = []
+    meta_src: dict[str, Any] = {}
+
+    if mode in ("long", "both"):
+        if is_deep:
+            # Full 3-Act 12-scene (~7-9 min) Realistic Documentary
+            p1 = f"""Write ACT 1 (Hook, Mystery & Origins — Scenes 1 to 4, 70-90 spoken Tamil words EACH!) of a 8-minute realistic 4K documentary!
+TOPIC: {story.title}
+BRIEF: {story.summary}
+{continuity}
+{doc_rules}
+{lang_guide}
+{SCENE_SCHEMA_HELP}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "High-CTR fascinating Tamil documentary title{part_suffix} (max 92 chars)",
+  "youtube_description": "Engaging 2-paragraph Tamil + English documentary overview",
+  "tags": {json.dumps([t.lstrip('#') for t in genre.get('hashtags', '').split() if t][:6])},
+  "thumbnail_headline": "Short punchy 4-5 word Tanglish/English curiosity hook (Latin ONLY!)",
+  "thumbnail_left_badge": "REAL HISTORY",
+  "thumbnail_right_badge": "{(f'PART {ep_num}' if part_suffix else 'EXPLAINED')}",
+  "short_title": "{story.title[:70]} #Shorts",
+  "episode_summary": "1-sentence topic summary",
+  "scenes": [ ...EXACTLY 4 SCENES... ]
+}}"""
+            act1 = await _call_llm_json(p1, config)
+            meta_src = act1
+            s1 = act1.get("scenes") or []
+            r1 = " ".join(str(s.get("caption_tanglish") or "")[:120] for s in s1[-2:])
+            p2 = f"""Continue ACT 2 (Deep Dive, Surprising Facts & Global Comparisons — Scenes 5 to 8, 70-90 words EACH!) of the exact same documentary!
+TOPIC: {story.title}
+WHERE ACT 1 ENDED: {r1}
+{doc_rules}
+{lang_guide}
+{SCENE_SCHEMA_HELP}
+Return ONLY valid JSON: {{ "scenes": [ ...EXACTLY 4 SCENES (scene_number 5..8)... ] }}"""
+            act2 = await _call_llm_json(p2, config)
+            s2 = act2.get("scenes") or []
+            r2 = " ".join(str(s.get("caption_tanglish") or "")[:120] for s in s2[-2:])
+            p3 = f"""Finish ACT 3 (Hidden Meaning, Modern Legacy & Complete Inspiring Conclusion — Scenes 9 to 12, 70-90 words EACH!)!
+TOPIC: {story.title}
+WHERE ACT 2 ENDED: {r2}
+{doc_rules}
+{lang_guide}
+{SCENE_SCHEMA_HELP}
+Return ONLY valid JSON: {{ "scenes": [ ...EXACTLY 4 SCENES (scene_number 9..12)... ] }}"""
+            act3 = await _call_llm_json(p3, config)
+            long_scenes = list(s1) + list(s2) + list(act3.get("scenes") or [])
+        else:
+            # Focused 3.5-4.5 min documentary (EXACTLY 7 crisp scenes, 45-62 words each!)
+            p_focus = f"""Write a crisp, fascinating 4-minute realistic Tamil documentary (EXACTLY 7 scenes, 45-62 words EACH!) with a complete arc from shocking hook to memorable conclusion!
+TOPIC: {story.title}
+BRIEF: {story.summary}
+{continuity}
+{doc_rules}
+{lang_guide}
+{SCENE_SCHEMA_HELP}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "High-CTR fascinating Tamil documentary title{part_suffix} (max 92 chars)",
+  "youtube_description": "Engaging 2-paragraph Tamil + English documentary overview",
+  "tags": {json.dumps([t.lstrip('#') for t in genre.get('hashtags', '').split() if t][:6])},
+  "thumbnail_headline": "Short punchy 4-5 word Tanglish/English curiosity hook (Latin ONLY!)",
+  "thumbnail_left_badge": "{genre['short_name'].upper()[:16]}",
+  "thumbnail_right_badge": "{(f'PART {ep_num}' if part_suffix else 'FACTS')}",
+  "short_title": "{story.title[:70]} #Shorts",
+  "episode_summary": "1-sentence topic summary",
+  "scenes": [ ...EXACTLY 7 SCENES... ]
+}}"""
+            meta_src = await _call_llm_json(p_focus, config)
+            long_scenes = list(meta_src.get("scenes") or [])
+
+    short_scenes: list[dict[str, Any]] = []
+    if mode in ("short", "both"):
+        sp = f"""Write a mind-blowing 52-second vertical Tamil Facts Short (EXACTLY 6 scenes, 16-22 words EACH!) about this exact topic with a crisp hook, key facts, and complete closer!
+TOPIC: {story.title}
+BRIEF: {story.summary}
+{doc_rules}
+{lang_guide}
+{SCENE_SCHEMA_HELP}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "{story.title[:82]}",
+  "thumbnail_headline": "{story.title[:34]}",
+  "thumbnail_left_badge": "{genre['short_name'].upper()[:16]}",
+  "thumbnail_right_badge": "FACTS",
+  "short_title": "{story.title[:70]} #Shorts",
+  "episode_summary": "Short documentary recap",
+  "scenes": [ ...EXACTLY 6 SCENES... ]
+}}"""
+        try:
+            sres = await _call_llm_json(sp, config)
+            short_scenes = list(sres.get("scenes") or [])
+            if not meta_src:
+                meta_src = sres
+        except Exception as exc:
+            logger.warning("Dedicated documentary Short failed (%s); distilling from Long.", exc)
+            if long_scenes:
+                picks = [0, 1, max(0, len(long_scenes) // 2), max(0, len(long_scenes) - 2), len(long_scenes) - 1]
+                short_scenes = [long_scenes[i] for i in dict.fromkeys(min(p, len(long_scenes) - 1) for p in picks)]
+
+    if not long_scenes and short_scenes:
+        long_scenes = list(short_scenes)
+
+    return {
+        "character_bible": str(meta_src.get("character_bible") or char_bible_default),
+        "youtube_title": meta_src.get("youtube_title", story.title[:88]),
+        "youtube_description": meta_src.get("youtube_description", story.summary or story.title),
+        "tags": meta_src.get("tags", [t.lstrip("#") for t in genre.get("hashtags", "").split() if t] or ["QuantumFacts"]),
+        "thumbnail_headline": meta_src.get("thumbnail_headline", story.title[:36]),
+        "thumbnail_left_badge": meta_src.get("thumbnail_left_badge", genre["short_name"].upper()[:16]),
+        "thumbnail_right_badge": meta_src.get("thumbnail_right_badge", f"PART {ep_num}" if part_suffix else "EXPLAINED"),
+        "short_title": meta_src.get("short_title", f"{story.title[:70]} #Shorts"),
+        "episode_summary": meta_src.get("episode_summary", story.summary[:220]),
+        "scenes": long_scenes,
+        "short_scenes": short_scenes or long_scenes[:6],
+    }
+
+
+def _genre_fallback_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
+    """Genre-aware emergency fallback so comedies, Christmas stories & Christmas info NEVER fall back to Dubai finance!"""
+    content_mode = config.get("content_mode", "pov_life_finance")
+    genre = get_genre(content_mode)
+    ep_num = int(config.get("episode_number") or 1)
+    char_bible = str(config.get("series_character_bible") or genre.get("default_character_bible") or "")
+
+    if genre["pipeline_kind"] == "comedy_skit":
+        scenes = [
+            {
+                "scene_number": 1,
+                "speaker": "Constable Velu",
+                "speaker_voice_role": "authority_male",
+                "emotion": "shocked_hook",
+                "sfx_cue": "gavel",
+                "skip_motion_beat": True,
+                "narration": "ஐயா நீதிபதி அவர்களே! இந்த ஆளு நகைக் கடையில திருடின செயினை அதே கடையில அடகு வைக்கப் போய் மாட்டிக்கிட்டான்!",
+                "caption_tanglish": "Ayya Judge avargale! Indha aalu nagai kadaiyila thirudina chain-a adhe kadaiyila adagu vaikka poi maattikkittan!",
+                "visual_prompt_1": f"Warm wood-paneled Tamil Nadu courtroom, {char_bible} Constable Velu gesturing dramatically toward accused Mani standing in witness box",
+                "visual_prompt_2": f"Close-up reaction of Judge Sundaram raising one eyebrow in disbelief behind the carved wooden bench with wooden gavel",
+                "stock_query_1": "courtroom wooden gavel",
+                "stock_query_2": "courthouse interior hall",
+            },
+            {
+                "scene_number": 2,
+                "speaker": "Accused Mani",
+                "speaker_voice_role": "cheeky_male",
+                "emotion": "curious_question",
+                "sfx_cue": "rimshot",
+                "skip_motion_beat": True,
+                "narration": "ஐயா இது திருட்டே இல்ல! எடுத்த பொருளை எடுத்த இடத்துலயே திருப்பிக் கொண்டு போய் வச்சா அதுக்குப் பேரு நேர்மை தானே ஐயா?",
+                "caption_tanglish": "Ayya idhu thirutte illa! Edutha porula edutha idathulaye thiruppi kondu poi vacha adhukku peru nermai thaane Ayya?",
+                "visual_prompt_1": f"Close-up of Accused Mani in courtroom witness box spreading both hands earnestly with innocent comedic expression",
+                "visual_prompt_2": f"Lawyer Meena in black advocate coat blinking in stunned silence holding a blank case folder",
+                "stock_query_1": "courtroom judge bench",
+                "stock_query_2": "vintage courthouse wood",
+            },
+            {
+                "scene_number": 3,
+                "speaker": "Judge Sundaram",
+                "speaker_voice_role": "elder_male",
+                "emotion": "dramatic_twist",
+                "sfx_cue": "gavel",
+                "skip_motion_beat": True,
+                "narration": "பலே அறிவாளி! உனக்கு அரசாங்கமே கைக்கும் காலுக்கும் இலவசமா தங்கச் செயின் மாதிரி விலங்கு போட்டு, பத்து வருஷம் இலவச சாப்பாடு கொடுக்கும்! அடுத்த பாகத்துல சந்திக்கலாம்!",
+                "caption_tanglish": "Bale arivaali! Unakku arasaangame kaikkum kaalukkum ilavasama vilangu pottu 10 varusham free saappaadu kodukkum! Part 2-la sandhikkalaam!",
+                "visual_prompt_1": f"Dramatic cinematic medium shot of Judge Sundaram smiling mischievously banging the wooden gavel on the courtroom desk",
+                "visual_prompt_2": f"Hilarious shocked jaw-drop close-up of Accused Mani as Constable Velu grins proudly beside him in the sunlit courtroom",
+                "stock_query_1": "wooden gavel court verdict",
+                "stock_query_2": "indian courthouse architecture",
+            },
+        ]
+        return _clean_storyboard(
+            {
+                "character_bible": char_bible,
+                "youtube_title": f"{story.title[:82]}",
+                "youtube_description": f"{story.title}\n\n{story.summary[:400]}",
+                "tags": ["TamilCourtComedy", "TamilComedy", "SiledaiJokes", "QuantumFacts"],
+                "thumbnail_headline": f"UNEXPECTED THEERPPU PART {ep_num}!",
+                "thumbnail_left_badge": "COURT COMEDY",
+                "thumbnail_right_badge": f"PART {ep_num}",
+                "short_title": f"{story.title[:70]} #Shorts",
+                "episode_summary": story.summary[:220],
+                "scenes": scenes,
+                "short_scenes": scenes,
+            },
+            story,
+        )
+
+    if genre["id"] == "christmas_stories":
+        scenes = [
+            {
+                "scene_number": 1,
+                "speaker": "Narrator",
+                "speaker_voice_role": "warm_female",
+                "emotion": "pov_emotional",
+                "sfx_cue": "chime",
+                "skip_motion_beat": True,
+                "narration": "டிசம்பர் இருபத்தி நாலாம் தேதி நள்ளிரவு... மழை தூறிக்கிட்டிருந்த அந்தத் தெருவுல ஜோசப் பேக்கரியில ஒரே ஒரு கிறிஸ்துமஸ் கேக் மட்டும் மிச்சம் இருந்தது!",
+                "caption_tanglish": "December 24 nalliravu... mazhai thoorikkittirundha andha theruvula Joseph bakery-la ore oru Christmas cake mattum micham irundhadhu!",
+                "visual_prompt_1": f"Warm magical rainy December evening South Indian bakery storefront glowing with golden fairy lights and hanging paper Christmas star, {char_bible}",
+                "visual_prompt_2": f"Close-up of young boy Samuel in red knit sweater peering warmly through misty glass window at a golden festive cake",
+                "stock_query_1": "christmas lights evening glow",
+                "stock_query_2": "warm bakery candles festive",
+            },
+            {
+                "scene_number": 2,
+                "speaker": "Joseph",
+                "speaker_voice_role": "elder_male",
+                "emotion": "pov_emotional",
+                "sfx_cue": "chime",
+                "skip_motion_beat": True,
+                "narration": "வாப்பா தம்பி... மழையில ஏன் நிக்கிற? இந்த முழு கிறிஸ்துமஸ் கேக்கையும் அம்மாவுக்குக் கொண்டு போ! பகிர்ந்து கொடுக்குறதுல தான் உண்மையான கிறிஸ்துமஸ் சந்தோஷம் இருக்கு!",
+                "caption_tanglish": "Vaappa thambi... mazhaiyila yen nikkira? Indha muzhu Christmas cake-aiyum ammaavukku kondu po! Pagirndhu kodukkuradhula thaan unmaiyaana Christmas sandhosham irukku!",
+                "visual_prompt_1": f"Heartwarming cinematic shot of kind baker Joseph smiling gently handing a ribbon-tied box to joyful young boy Samuel under glowing golden star lights",
+                "visual_prompt_2": f"Warm family table bathed in candlelight with glowing paper Christmas star twinkling outside the evening window",
+                "stock_query_1": "christmas star night lights",
+                "stock_query_2": "festive candles celebration warm",
+            },
+        ]
+        return _clean_storyboard(
+            {
+                "character_bible": char_bible,
+                "youtube_title": f"{story.title[:82]}",
+                "youtube_description": f"{story.title}\n\n{story.summary[:400]}",
+                "tags": ["TamilChristmasStory", "ChristmasMiracle", "TamilStory", "QuantumFacts"],
+                "thumbnail_headline": f"CHRISTMAS MIRACLE PART {ep_num}!",
+                "thumbnail_left_badge": "CHRISTMAS STORY",
+                "thumbnail_right_badge": f"PART {ep_num}",
+                "short_title": f"{story.title[:70]} #Shorts",
+                "episode_summary": story.summary[:220],
+                "scenes": scenes,
+                "short_scenes": scenes,
+            },
+            story,
+        )
+
+    if genre["pipeline_kind"] == "documentary_info" and content_mode != "pov_life_finance":
+        scenes = [
+            {
+                "scene_number": 1,
+                "emotion": "shocked_hook",
+                "narration": f"{story.title} — இதைப் பத்தி நிறைய பேருக்குத் தெரியாத ஆச்சரியமான உண்மைகளை இப்போ பார்க்கலாம்!",
+                "caption_tanglish": f"{story.title[:65]} — idha pathi neraiya perukku theriyaadha unmaigalai ippo paarkkalaam!",
+                "visual_prompt_1": f"{genre['visual_world_cue']}, breathtaking cinematic establishing shot for {story.title}",
+                "visual_prompt_2": f"Detailed realistic cinema close-up illustrating {story.summary[:160]}",
+                "motion_beat": {
+                    "kind": "question",
+                    "subtitle": genre["short_name"].upper(),
+                    "question_text": story.title[:68],
+                },
+                "stock_query_1": "christmas lights cathedral night" if "christmas" in content_mode else "historic architecture sunlight",
+                "stock_query_2": "winter starry night sky" if "christmas" in content_mode else "science earth space",
+            },
+            {
+                "scene_number": 2,
+                "emotion": "wisdom_rule",
+                "narration": "வரலாறும் அறிவியலும் சேரும்போது தான் ஒரு பாரம்பரியத்தோட உண்மையான அழகு நமக்குப் புரியும்! உங்களுக்குப் பிடிச்ச விஷயத்தை கமெண்ட்ல சொல்லுங்க!",
+                "caption_tanglish": "Varalaarum ariviyalum serumbodhu thaan oru paarambariyathoda unmaiyaana azhagu namakku puriyum! Comment-la sollunga!",
+                "visual_prompt_1": f"Warm uplifting realistic documentary closing vista matching {genre['visual_world_cue']}",
+                "visual_prompt_2": f"Golden hour panoramic cinema wide shot celebrating heritage, wonder, and discovery",
+                "motion_beat": {
+                    "kind": "rule_reveal",
+                    "rule_tag": "KEY TAKEAWAY",
+                    "title": story.title[:42],
+                    "rule_detail": story.summary[:82],
+                },
+                "stock_query_1": "festive lights celebration" if "christmas" in content_mode else "sunrise mountain landscape",
+                "stock_query_2": "candles night warm glow" if "christmas" in content_mode else "city night lights",
+            },
+        ]
+        return _clean_storyboard(
+            {
+                "character_bible": char_bible,
+                "youtube_title": story.title[:88],
+                "youtube_description": f"{story.title}\n\n{story.summary[:400]}",
+                "tags": [t.lstrip("#") for t in genre.get("hashtags", "").split() if t] or ["QuantumFacts"],
+                "thumbnail_headline": story.title[:36],
+                "thumbnail_left_badge": genre["short_name"].upper()[:16],
+                "thumbnail_right_badge": "EXPLAINED",
+                "short_title": f"{story.title[:70]} #Shorts",
+                "episode_summary": story.summary[:220],
+                "scenes": scenes,
+                "short_scenes": scenes,
+            },
+            story,
+        )
+
+    return _fallback_storyboard(story, config)
+
+
 async def generate_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
     mode = config.get("video_mode", "both")
+    content_mode = config.get("content_mode", "pov_life_finance")
+    genre = get_genre(content_mode)
+    pipeline_kind = genre.get("pipeline_kind", "pov_narrative")
     try:
+        if pipeline_kind == "comedy_skit":
+            logger.info("Generating realistic multi-speaker TAMIL COMEDY SERIES screenplay (%s)...", genre["name"])
+            sb = await _generate_comedy_skit_storyboard(story, config)
+            return _clean_storyboard(sb, story)
+
+        if pipeline_kind == "story_drama":
+            logger.info("Generating realistic multi-speaker CINEMA STORY DRAMA screenplay (%s)...", genre["name"])
+            sb = await _generate_story_drama_storyboard(story, config)
+            return _clean_storyboard(sb, story)
+
+        if pipeline_kind == "documentary_info":
+            logger.info("Generating realistic 4K DOCUMENTARY / INFO storyboard (%s)...", genre["name"])
+            sb = await _generate_documentary_info_storyboard(story, config)
+            return _clean_storyboard(sb, story)
+
+        # Default Flagship POV Life & Finance 3-Act Engine
         if mode in ("long", "both"):
             logger.info("Generating FULL 3-Act POV Panam storyboard (15 scenes: Questions -> Math -> Rules -> Conclusion)...")
             sb = await _generate_3_act_long_story(story, config)
@@ -558,7 +1264,6 @@ async def generate_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[
                 except Exception as exc:
                     logger.warning("Dedicated short storyboard failed (%s); distilling from 3-Act story.", exc)
                     all_sc = sb.get("scenes") or []
-                    # Pick Hook + Question + Breakdown + Comparison + Rule + Conclusion so Short isn't abrupt!
                     picks = [0, 2, 5, 6, 10, len(all_sc) - 1]
                     sb["short_scenes"] = [all_sc[i] for i in dict.fromkeys(min(p, len(all_sc) - 1) for p in picks) if all_sc]
             return _clean_storyboard(sb, story)
@@ -568,5 +1273,5 @@ async def generate_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[
             short_sb["short_scenes"] = short_sb.get("scenes", [])
             return _clean_storyboard(short_sb, story)
     except Exception as exc:
-        logger.warning("3-Act/Short LLM storyboard generation failed (%s); using rich multi-beat fallback.", exc)
-        return _fallback_storyboard(story, config)
+        logger.warning("LLM storyboard generation failed for '%s' (%s); using genre-matched fallback.", content_mode, exc)
+        return _genre_fallback_storyboard(story, config)

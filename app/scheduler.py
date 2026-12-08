@@ -19,10 +19,13 @@ from app.database import (
     create_job,
     get_all_settings,
     get_anchor,
+    get_series_config,
     list_covered_story_hashes,
     list_jobs,
+    pick_next_mixer_genre,
     update_job,
 )
+from app.genres import get_effective_episode_format, get_genre
 from app.github_ops import trigger_github_actions_render
 
 logger = logging.getLogger("tamil_studio.scheduler")
@@ -58,14 +61,42 @@ def build_runtime_config(
     anchor: dict[str, Any],
     *,
     video_mode: str,
+    content_mode: str | None = None,
+    visual_style: str | None = None,
+    episode_format: str | None = None,
+    series_config: dict[str, Any] | None = None,
     custom_topic: str = "",
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Build non-secret runtime payload sent to GitHub Actions or local worker."""
     enabled_feeds = [f["url"] for f in settings.get("rss_feeds", []) if f.get("enabled")]
+    chosen_genre = content_mode or settings.get("content_mode", "pov_life_finance")
+    genre_meta = get_genre(chosen_genre)
+    scfg = series_config or get_series_config(chosen_genre)
+    chosen_visual_style = visual_style or settings.get("visual_style", "realistic_cinema")
+    chosen_ep_fmt = episode_format or settings.get("episode_format", "auto_by_genre")
+    effective_ep_fmt = get_effective_episode_format(chosen_genre, chosen_ep_fmt)
+    episode_number = int(scfg.get("next_episode_number", 1)) if genre_meta.get("is_series") else 0
+    auto_pl = bool(settings.get("auto_add_to_playlist", True)) and bool(scfg.get("auto_playlist", True))
+    genre_hashtags = str(scfg.get("hashtags") or genre_meta.get("hashtags") or settings.get("default_hashtags", ""))
     return {
         "video_mode": video_mode,
-        "content_mode": settings.get("content_mode", "pov_life_finance"),
+        "content_mode": chosen_genre,
+        "genre_name": genre_meta["name"],
+        "pipeline_kind": genre_meta["pipeline_kind"],
+        "multi_speaker": bool(genre_meta.get("multi_speaker", False)),
+        "is_series": bool(genre_meta.get("is_series", False)),
+        "episode_number": episode_number,
+        "visual_style": chosen_visual_style,
+        "episode_format": chosen_ep_fmt,
+        "effective_episode_format": effective_ep_fmt,
+        "bgm_mood": genre_meta.get("bgm_mood", "warm_pov"),
+        "series_character_bible": str(scfg.get("character_bible") or genre_meta.get("default_character_bible", "")),
+        "series_past_episodes": list(scfg.get("past_episodes") or [])[-8:],
+        "playlist_id": str(scfg.get("playlist_id") or "").strip(),
+        "playlist_title": str(scfg.get("playlist_title") or genre_meta["default_playlist_title"]),
+        "playlist_description": str(genre_meta.get("default_playlist_desc") or ""),
+        "auto_add_to_playlist": auto_pl,
         "presentation_style": settings.get("presentation_style", "realistic_animated_pov"),
         "caption_style": settings.get("caption_style", "tanglish_karaoke"),
         "voice_modulation_style": settings.get("voice_modulation_style", "natural_storyteller"),
@@ -80,18 +111,18 @@ def build_runtime_config(
         "rss_feeds": enabled_feeds,
         "covered_hashes": list_covered_story_hashes(limit=150),
         "youtube_privacy": settings.get("youtube_privacy", "private"),
-        "youtube_category_id": str(settings.get("youtube_category_id", "27")),
+        "youtube_category_id": str(scfg.get("youtube_category_id") or genre_meta.get("default_category_id") or settings.get("youtube_category_id", "27")),
         "contains_synthetic_media": bool(settings.get("contains_synthetic_media", True)),
         "delete_source_after_upload": bool(settings.get("delete_source_after_upload", True)),
         "channel_display_name": settings.get("channel_display_name", "QuantumFacts"),
-        "default_hashtags": settings.get("default_hashtags", ""),
+        "default_hashtags": genre_hashtags,
         "description_footer": settings.get("description_footer", ""),
         "llm_primary": settings.get("llm_primary", "gemini"),
         "gemini_model": settings.get("gemini_model", "gemini-3.1-flash-lite"),
         "groq_model": settings.get("groq_model", "qwen/qwen3.8-27b"),
         "tts_provider": settings.get("tts_provider", "gemini_tts"),
         "image_provider": settings.get("image_provider", "cloudflare_flux_realistic"),
-        "hf_talking_head_space": "",
+        "hf_talking_head_space": settings.get("hf_lipsync_space", "vinthony/SadTalker") if chosen_visual_style == "realistic_lipsync" else "",
         "hf_talking_head_api_name": "",
         "hf_video_space": settings.get("hf_video_space", "multimodalart/wan2-1-fast"),
         "hf_video_api_name": settings.get("hf_video_api_name", ""),
@@ -119,14 +150,36 @@ async def dispatch_render_job(
     video_mode: str | None = None,
     anchor_id: str | None = None,
     content_mode: str | None = None,
+    visual_style: str | None = None,
+    episode_format: str | None = None,
+    use_mixer: bool = False,
     custom_topic: str = "",
     dry_run: bool = False,
     backend_override: str | None = None,
 ) -> dict[str, Any]:
     settings = get_all_settings()
-    if content_mode:
-        settings["content_mode"] = content_mode
+
+    # Resolve genre either via explicit selection OR via Auto-Mixer!
+    wants_mixer = bool(
+        use_mixer
+        or content_mode == "__mixer__"
+        or (content_mode is None and trigger_source in ("scheduled", "scheduled_catchup") and settings.get("mixer_mode", "round_robin") != "single")
+    )
+    if wants_mixer:
+        scfg = pick_next_mixer_genre(settings, advance_cursor=not dry_run)
+        chosen_genre = scfg["genre_id"]
+    else:
+        chosen_genre = content_mode or settings.get("content_mode", "pov_life_finance")
+        scfg = get_series_config(chosen_genre)
+
+    chosen_visual_style = visual_style or settings.get("visual_style", "realistic_cinema")
+    chosen_ep_fmt = episode_format or settings.get("episode_format", "auto_by_genre")
+    effective_ep_fmt = get_effective_episode_format(chosen_genre, chosen_ep_fmt)
+
     chosen_mode = video_mode or settings.get("video_mode", "both")
+    if effective_ep_fmt == "shorts_focused" and video_mode is None:
+        chosen_mode = "short"
+
     chosen_anchor_id = anchor_id or settings.get("selected_anchor_id", "arjun_normal_male")
     anchor = get_anchor(chosen_anchor_id) or get_anchor("arjun_normal_male") or get_anchor("priya_natural_female")
     if not anchor:
@@ -134,6 +187,7 @@ async def dispatch_render_job(
 
     backend = backend_override or settings.get("execution_backend", "github_actions")
     job_id = f"job_{uuid.uuid4().hex[:10]}"
+    ep_num = int(scfg.get("next_episode_number", 1)) if scfg.get("is_series") else 0
 
     create_job(
         {
@@ -145,6 +199,11 @@ async def dispatch_render_job(
             "custom_topic": custom_topic,
             "dry_run": dry_run,
             "status": "dispatching",
+            "content_mode": chosen_genre,
+            "episode_number": ep_num,
+            "visual_style": chosen_visual_style,
+            "playlist_id": str(scfg.get("playlist_id") or ""),
+            "playlist_url": str(scfg.get("playlist_url") or ""),
         }
     )
 
@@ -152,6 +211,10 @@ async def dispatch_render_job(
         settings,
         anchor,
         video_mode=chosen_mode,
+        content_mode=chosen_genre,
+        visual_style=chosen_visual_style,
+        episode_format=chosen_ep_fmt,
+        series_config=scfg,
         custom_topic=custom_topic,
         dry_run=dry_run,
     )

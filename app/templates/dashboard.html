@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QuantumFacts — Tamil Realistic POV Video Studio</title>
+  <title>QuantumFacts — Tamil Multi-Genre Realistic AI Video Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}" />
 </head>
@@ -12,10 +12,10 @@
   <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-600 flex items-center justify-center text-xl shadow-lg text-slate-950 font-black">🎙️</div>
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-600 flex items-center justify-center text-xl shadow-lg text-slate-950 font-black">🎬</div>
         <div>
-          <h1 class="text-lg font-bold tracking-tight text-white">QuantumFacts — Tamil Realistic POV Video Studio</h1>
-          <p class="text-xs text-slate-400">100% Faceless High-Res Realistic Animated Clips • Normal Male & Female Voices • AI Quality Verified • 100% Free Cloud Stack</p>
+          <h1 class="text-lg font-bold tracking-tight text-white">QuantumFacts — Tamil Multi-Genre Realistic AI Studio</h1>
+          <p class="text-xs text-slate-400">10 Genres (Comedies, Christmas Stories &amp; Info, POV Finance, Mystery, History) • Realistic Cinema &amp; Multi-Speaker Tamil Voices • Auto-Mixer &amp; YouTube Playlists • 100% Free</p>
         </div>
       </div>
 
@@ -38,11 +38,12 @@
   <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
     <!-- Navigation Tabs -->
     <nav class="flex flex-wrap gap-2 mb-6">
-      <button data-tab="overview" class="tab-btn active px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">1. Overview & Run</button>
-      <button data-tab="anchors" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">2. Voice Models (Male & Female — Voice Only)</button>
-      <button data-tab="schedule" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">3. Schedule, POV Style & Feeds</button>
-      <button data-tab="youtube" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">4. YouTube & Cleanup</button>
-      <button data-tab="providers" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">5. Free AI & GitHub Pull</button>
+      <button data-tab="overview" class="tab-btn active px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">1. Overview &amp; Run</button>
+      <button data-tab="series" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">2. Genres, Mixer &amp; Playlists</button>
+      <button data-tab="anchors" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">3. Voice Models (Voice Only)</button>
+      <button data-tab="schedule" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">4. Schedule, Style &amp; Feeds</button>
+      <button data-tab="youtube" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">5. YouTube &amp; Cleanup</button>
+      <button data-tab="providers" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/80">6. Free AI &amp; GitHub Pull</button>
     </nav>
 
     <!-- ===================== TAB 1: OVERVIEW & RUN ===================== -->
@@ -55,12 +56,12 @@
           <div id="stat-next-run" class="text-xs text-slate-400 mt-1">Next run: —</div>
         </div>
         <div class="glass-card rounded-2xl p-4">
-          <div class="text-xs uppercase tracking-wider text-slate-400">Active Voice (Voice Only)</div>
-          <div id="stat-anchor" class="text-lg font-bold mt-1 text-amber-300">—</div>
+          <div class="text-xs uppercase tracking-wider text-slate-400">Auto-Mixer Queue</div>
+          <div id="stat-anchor" class="text-base font-bold mt-1 text-amber-300">—</div>
           <div id="stat-mode" class="text-xs text-slate-400 mt-1">Format: —</div>
         </div>
         <div class="glass-card rounded-2xl p-4">
-          <div class="text-xs uppercase tracking-wider text-slate-400">YouTube Channel</div>
+          <div class="text-xs uppercase tracking-wider text-slate-400">YouTube &amp; Playlists</div>
           <div id="stat-youtube" class="text-lg font-bold mt-1">—</div>
           <div id="stat-privacy" class="text-xs text-slate-400 mt-1">Privacy: —</div>
         </div>
@@ -75,30 +76,47 @@
       <div class="glass-card rounded-2xl p-6">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
-            <h2 class="text-lg font-bold text-white">Launch High-Res Realistic POV Video Pipeline</h2>
-            <p class="text-xs text-slate-400">Generates 100% faceless high-resolution realistic animated clips per sentence + smooth animated charts + natural male/female Tamil voice + AI Quality Check (ZERO anchor photo anywhere!).</p>
+            <h2 class="text-lg font-bold text-white">Launch Realistic Multi-Genre Video Pipeline</h2>
+            <p class="text-xs text-slate-400">Pick ANY of the 10 genres (or Auto-Mixer), choose your visual style &amp; episode length, and auto-add the finished video straight to its YouTube Playlist!</p>
           </div>
           <button id="btn-refresh-overview" class="text-xs px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800">Refresh</button>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Story Content Mode</label>
-            <select id="run-content-mode" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="pov_life_finance">POV Life & Finance Stories (Realistic Cinema)</option>
-              <option value="world_amazing_realistic">World Amazing Science & Real Stories</option>
+            <label class="block text-xs text-slate-400 mb-1">Genre / Series Selection</label>
+            <select id="run-content-mode" class="w-full rounded-xl px-3 py-2 text-sm"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Visual Creation Style</label>
+            <select id="run-visual-style" class="w-full rounded-xl px-3 py-2 text-sm">
+              <option value="realistic_cinema">Realistic Tamil Cinema (Court Comedy 4K Look)</option>
+              <option value="realistic_lipsync">Realistic Cinema + Free HF Lip-Sync Close-Ups</option>
+              <option value="stylized_3d_cinema">Consistent 3D Cinema Animation</option>
             </select>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Video Format</label>
             <select id="run-video-mode" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="both">Both (Long 8-10m + 60s Short)</option>
-              <option value="long">Long-Form Only (8-10 min)</option>
-              <option value="short">YouTube Short Only (45-60s)</option>
+              <option value="both">Both (Long + Short)</option>
+              <option value="long">Long-Form Only (16:9)</option>
+              <option value="short">YouTube Short Only (9:16)</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Narrator Voice (Voice Only)</label>
+            <label class="block text-xs text-slate-400 mb-1">Episode Length / Pacing</label>
+            <select id="run-episode-format" class="w-full rounded-xl px-3 py-2 text-sm">
+              <option value="auto_by_genre">Auto by Genre (3-4m Comedy • 8-10m Info)</option>
+              <option value="focused_3_4m">Focused Episode (3-4 min)</option>
+              <option value="deep_8_10m">Deep Episode / Compilation (8-10 min)</option>
+              <option value="shorts_focused">Shorts Series Focus (45-60s)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Narrator Voice <span class="text-amber-300/80">(Comedies &amp; Dramas auto-cast Multi-Speaker!)</span></label>
             <select id="run-anchor-id" class="w-full rounded-xl px-3 py-2 text-sm"></select>
           </div>
           <div>
@@ -110,33 +128,38 @@
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Custom Topic (Optional)</label>
-            <input id="run-custom-topic" type="text" placeholder="Auto Viral POV Story (or type yours)" class="w-full rounded-xl px-3 py-2 text-sm" />
+            <input id="run-custom-topic" type="text" placeholder="Auto Story / Next Part (or type your own idea)" class="w-full rounded-xl px-3 py-2 text-sm" />
           </div>
         </div>
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-4">
           <label class="inline-flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
             <input id="run-dry-run" type="checkbox" class="rounded" />
-            <span>Dry Run (Skip YouTube — Download preview MP4 + thumbnail from GitHub Actions Artifacts, auto-deletes in 1 day!)</span>
+            <span>Dry Run (Skip YouTube — Download preview MP4 + thumbnail from GitHub Actions Artifacts)</span>
           </label>
-          <button id="btn-trigger-run" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-sm font-bold text-slate-950 shadow-lg">
-            🚀 Generate High-Res Realistic Video
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button id="btn-trigger-mixer" type="button" class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-bold text-white shadow-lg">
+              🎲 Trigger Next Mixer Video
+            </button>
+            <button id="btn-trigger-run" type="button" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-sm font-bold text-slate-950 shadow-lg">
+              🚀 Generate Selected Video
+            </button>
+          </div>
         </div>
       </div>
 
       <!-- Recent Jobs Table -->
       <div class="glass-card rounded-2xl p-6">
-        <h2 class="text-lg font-bold text-white mb-4">Recent Pipeline Runs & Preview / Uploaded Videos</h2>
+        <h2 class="text-lg font-bold text-white mb-4">Recent Pipeline Runs, Playlists &amp; Uploaded Videos</h2>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-sm">
             <thead class="text-xs uppercase text-slate-400 border-b border-slate-800">
               <tr>
                 <th class="py-2 pr-3">Job / Time</th>
                 <th class="py-2 pr-3">Status</th>
-                <th class="py-2 pr-3">Mode & Voice</th>
-                <th class="py-2 pr-3">Story</th>
-                <th class="py-2 pr-3">Outputs / Preview</th>
+                <th class="py-2 pr-3">Genre &amp; Style</th>
+                <th class="py-2 pr-3">Story / Episode</th>
+                <th class="py-2 pr-3">Outputs &amp; Playlist</th>
                 <th class="py-2 pr-3">Cleanup</th>
                 <th class="py-2">Logs</th>
               </tr>
@@ -147,13 +170,95 @@
       </div>
     </section>
 
-    <!-- ===================== TAB 2: VOICE MODELS (NORMAL MALE & FEMALE — VOICE ONLY) ===================== -->
+    <!-- ===================== TAB 2: GENRES, MIXER & PLAYLISTS ===================== -->
+    <section id="tab-series" class="tab-panel hidden space-y-6">
+      <div class="glass-card rounded-2xl p-6 space-y-5">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 class="text-lg font-bold text-white">Multi-Genre Content Mixer, Series Continuity &amp; YouTube Playlists</h2>
+            <p class="text-xs text-slate-400 mt-1">Select any combination of genres for automatic scheduled rotation, set weights (e.g. boost Christmas in December), customize Part # counters, and map each genre to its own auto-managed YouTube Playlist.</p>
+          </div>
+          <button id="btn-save-series-top" type="button" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 shadow">
+            💾 Save All Genres &amp; Mixer
+          </button>
+        </div>
+
+        <!-- Playlist Scope Banner -->
+        <div id="playlist-scope-banner" class="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3 text-xs text-slate-300"></div>
+
+        <!-- Global Mixer & Production Style Defaults -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Scheduled Trigger Mixer Mode</label>
+            <select id="mix-mode" class="w-full rounded-xl px-3 py-2 text-sm">
+              <option value="round_robin">Auto-Mixer: Round-Robin Rotation</option>
+              <option value="weighted_mix">Auto-Mixer: Weighted Priority Mix</option>
+              <option value="random_mix">Auto-Mixer: Smart No-Repeat Shuffle</option>
+              <option value="single">Single Fixed Genre (No Mixing)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Default Visual Creation Style (All Genres)</label>
+            <select id="mix-visual-style" class="w-full rounded-xl px-3 py-2 text-sm">
+              <option value="realistic_cinema">Realistic Tamil Cinema (Live-Action 4K + AI Motion)</option>
+              <option value="realistic_lipsync">Realistic Cinema + Free HF ZeroGPU Lip-Sync</option>
+              <option value="stylized_3d_cinema">Consistent 3D Cinema Animation</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Default Episode Length / Pacing</label>
+            <select id="mix-episode-format" class="w-full rounded-xl px-3 py-2 text-sm">
+              <option value="auto_by_genre">Auto by Genre (3-4m Comedy • 8-10m Info)</option>
+              <option value="focused_3_4m">Focused Episode (3-4 min)</option>
+              <option value="deep_8_10m">Deep Episode / Compilation (8-10 min)</option>
+              <option value="shorts_focused">Shorts Series Focus (45-60s)</option>
+            </select>
+          </div>
+          <label class="flex items-center gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 cursor-pointer">
+            <input id="mix-auto-playlist" type="checkbox" class="w-5 h-5" />
+            <div>
+              <div class="text-sm font-semibold">Auto-Add to Playlists</div>
+              <div class="text-xs text-slate-400">Auto-creates missing playlists</div>
+            </div>
+          </label>
+        </div>
+
+        <!-- Quick One-Click Mix Presets -->
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider mr-1">Quick Mix Presets:</span>
+          <button type="button" onclick="applyMixPreset('christmas_boost')" class="text-xs px-3 py-1.5 rounded-lg bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/40 font-semibold">🎄 Boost Christmas Mix (Dec)</button>
+          <button type="button" onclick="applyMixPreset('comedy_christmas_all')" class="text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/35 font-semibold">🎭 Comedy + Christmas + Finance</button>
+          <button type="button" onclick="applyMixPreset('comedy_facts_mix')" class="text-xs px-3 py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 hover:bg-sky-500/35 font-semibold">😂 Comedies + Facts Mix</button>
+          <button type="button" onclick="applyMixPreset('enable_all')" class="text-xs px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 hover:bg-purple-500/35 font-semibold">✅ Enable All 10 Genres</button>
+        </div>
+
+        <!-- Live Next 6 Scheduled Runs Queue Preview -->
+        <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div class="text-xs font-bold uppercase tracking-wider text-amber-300">Upcoming Auto-Mixer Queue (Next 6 Runs)</div>
+            <button id="btn-trigger-mixer-tab2" type="button" class="text-xs px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">🎲 Run Slot #1 Now</button>
+          </div>
+          <div id="mixer-preview-strip" class="flex flex-wrap gap-2"></div>
+        </div>
+      </div>
+
+      <!-- All 10 Genres Cards Grid -->
+      <div id="series-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+
+      <div class="flex justify-end">
+        <button id="btn-save-series-bottom" type="button" class="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-sm font-bold text-slate-950 shadow-lg">
+          💾 Save All Genres, Mixer &amp; Playlists
+        </button>
+      </div>
+    </section>
+
+    <!-- ===================== TAB 3: VOICE MODELS (NORMAL MALE & FEMALE — VOICE ONLY) ===================== -->
     <section id="tab-anchors" class="tab-panel hidden space-y-6">
       <div class="glass-card rounded-2xl p-6">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 class="text-lg font-bold text-white">Select Natural Tamil Voice Narrator (Male & Female — Voice Only)</h2>
-            <p class="text-xs text-slate-400">Preview clean natural male & female Tamil voice samples below. Zero artificial deep bass and zero anchor photo anywhere — 100% faceless realistic animated videos.</p>
+            <h2 class="text-lg font-bold text-white">Select Natural Tamil Voice Narrator (Male &amp; Female — Voice Only)</h2>
+            <p class="text-xs text-slate-400">Used for single-narrator genres (POV Finance, Christmas Info, World Facts, History, AI Tech). Multi-character genres (Court Comedy, Everyday/Family Comedy, Christmas Stories, Mystery) automatically cast distinct free Gemini voices for every character!</p>
           </div>
           <button id="btn-new-anchor" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950">+ Add Custom Voice Model</button>
         </div>
@@ -202,7 +307,7 @@
             <input id="edit-anchor-bass" type="number" min="0" max="6" value="0" class="w-full rounded-xl px-3 py-2 text-sm" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Speech Rate / Pitch (e.g. +5% / 0Hz)</label>
+            <label class="block text-xs text-slate-400 mb-1">Speech Rate / Pitch (e.g. +5% / +0Hz)</label>
             <div class="flex gap-2">
               <input id="edit-anchor-rate" type="text" value="+5%" class="w-1/2 rounded-xl px-3 py-2 text-sm" />
               <input id="edit-anchor-pitch" type="text" value="+0Hz" class="w-1/2 rounded-xl px-3 py-2 text-sm" />
@@ -228,17 +333,17 @@
       </div>
     </section>
 
-    <!-- ===================== TAB 3: SCHEDULE, POV STYLE & FEEDS ===================== -->
+    <!-- ===================== TAB 4: SCHEDULE, STYLE & FEEDS ===================== -->
     <section id="tab-schedule" class="tab-panel hidden space-y-6">
       <div class="glass-card rounded-2xl p-6 space-y-5">
-        <h2 class="text-lg font-bold text-white">Periodic Schedule, Realistic POV Style & Topic Feeds</h2>
+        <h2 class="text-lg font-bold text-white">Periodic Schedule, Production Style &amp; Topic Feeds</h2>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <label class="flex items-center gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 cursor-pointer">
             <input id="set-scheduler-enabled" type="checkbox" class="w-5 h-5" />
             <div>
               <div class="text-sm font-semibold">Enable Automatic Schedule</div>
-              <div class="text-xs text-slate-400">Triggers GitHub Actions automatically</div>
+              <div class="text-xs text-slate-400">Triggers GitHub Actions automatically (uses Mixer if enabled!)</div>
             </div>
           </label>
           <div>
@@ -247,7 +352,7 @@
               <option value="6x_daily">MAX Single Mode — 6x / Day (Every 4 hrs: 6 Shorts or 6 Longs/day)</option>
               <option value="4x_daily">High — 4x / Day (Every 6 hrs: 4 Shorts or 4 Longs/day)</option>
               <option value="3x_daily">MAX Both Mode — 3x / Day (Every 8 hrs: 3 Long + 3 Shorts = 6 Videos/day)</option>
-              <option value="2x_daily">High Daily — 2x / Day (9 AM & 7 PM: 2 Long + 2 Shorts = 4 Videos/day)</option>
+              <option value="2x_daily">High Daily — 2x / Day (9 AM &amp; 7 PM: 2 Long + 2 Shorts = 4 Videos/day)</option>
               <option value="daily">Daily (6:00 PM)</option>
               <option value="every_2_days">Every 2 Days (6:00 PM)</option>
               <option value="3x_week">3x per Week (Mon / Wed / Fri)</option>
@@ -257,7 +362,7 @@
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Cron Expression (5-field)</label>
-            <input id="set-schedule-cron" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="0 6,14,22 * * *" />
+            <input id="set-schedule-cron" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="0 9,19 * * *" />
           </div>
         </div>
 
@@ -271,9 +376,9 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Default Video Mode</label>
             <select id="set-video-mode" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="both">Both (Long 8-10m + 60s Short)</option>
-              <option value="long">Long-Form Only (8-10 min)</option>
-              <option value="short">Shorts Only (45-60s)</option>
+              <option value="both">Both (Long + Short)</option>
+              <option value="long">Long-Form Only (16:9)</option>
+              <option value="short">Shorts Only (9:16)</option>
             </select>
           </div>
           <div>
@@ -294,25 +399,22 @@
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Story Content Mode</label>
-            <select id="set-content-mode" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="pov_life_finance">POV Life & Finance Stories (Realistic Cinema — Recommended!)</option>
-              <option value="world_amazing_realistic">World Amazing Science & Real Stories (HD Video + Realistic AI)</option>
-            </select>
+            <label class="block text-xs text-slate-400 mb-1">Single-Mode Default Genre (when Mixer = Single)</label>
+            <select id="set-content-mode" class="w-full rounded-xl px-3 py-2 text-sm"></select>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Burned-In Karaoke Captions</label>
             <select id="set-caption-style" class="w-full rounded-xl px-3 py-2 text-sm">
               <option value="tanglish_karaoke">Tanglish Word-by-Word Karaoke (Crisp Zero-Box Look!)</option>
               <option value="tamil_karaoke">Tamil Script Word-by-Word Karaoke</option>
-              <option value="off">Off (Soft SRT Track Only)</option>
+              <option value="off">Off (Soft SRT Track Only — Clean Movie Look)</option>
             </select>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Voice Modulation Style</label>
             <select id="set-voice-modulation" class="w-full rounded-xl px-3 py-2 text-sm">
               <option value="natural_storyteller">Natural Conversational Storyteller (Recommended!)</option>
-              <option value="viral_tamil_explainer">Energetic Tamil Finance & Facts Explainer</option>
+              <option value="viral_tamil_explainer">Energetic Tamil Explainer</option>
               <option value="suspense_documentary">Calm Documentary Narrator</option>
             </select>
           </div>
@@ -320,11 +422,11 @@
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Target Long-Form Minutes (<span id="lbl-long-min">10</span> min — 8+ unlocks mid-roll ads)</label>
-            <input id="set-long-min" type="range" min="6" max="14" value="10" class="w-full" />
+            <label class="block text-xs text-slate-400 mb-1">Target Long-Form Minutes (<span id="lbl-long-min">10</span> min for Deep/Documentary mode)</label>
+            <input id="set-long-min" type="range" min="4" max="14" value="10" class="w-full" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">AI-Animated Realistic Clips via HF Wan 2.1 (<span id="lbl-broll-count">4</span> clips + unlimited real HD stock videos)</label>
+            <label class="block text-xs text-slate-400 mb-1">AI-Animated Realistic Clips via HF Wan 2.1 / Lip-Sync (<span id="lbl-broll-count">4</span> clips per video)</label>
             <input id="set-broll-count" type="range" min="0" max="8" value="4" class="w-full" />
           </div>
         </div>
@@ -343,48 +445,56 @@
         <!-- RSS Feeds Manager -->
         <div>
           <div class="flex items-center justify-between mb-2">
-            <label class="text-sm font-semibold text-white">Free India Finance & Worldwide Story RSS Feeds</label>
+            <label class="text-sm font-semibold text-white">Free India Finance &amp; Worldwide Story RSS Feeds</label>
             <button id="btn-add-rss" type="button" class="text-xs px-3 py-1 rounded-lg border border-slate-700 hover:bg-slate-800">+ Add RSS Feed</button>
           </div>
           <div id="rss-list" class="space-y-2"></div>
         </div>
 
         <div class="pt-2 flex justify-end">
-          <button id="btn-save-schedule" class="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-sm font-bold text-slate-950">Save Schedule & Style Settings</button>
+          <button id="btn-save-schedule" class="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-sm font-bold text-slate-950">Save Schedule &amp; Style Settings</button>
         </div>
       </div>
     </section>
 
-    <!-- ===================== TAB 4: YOUTUBE & CLEANUP ===================== -->
+    <!-- ===================== TAB 5: YOUTUBE & CLEANUP ===================== -->
     <section id="tab-youtube" class="tab-panel hidden space-y-6">
       <div class="glass-card rounded-2xl p-6 space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
-            <h2 class="text-lg font-bold text-white">YouTube Channel Connection</h2>
+            <h2 class="text-lg font-bold text-white">YouTube Channel &amp; Playlist Connection</h2>
             <p id="yt-status-detail" class="text-xs text-slate-400 mt-1">Checking connection...</p>
+            <p id="yt-playlist-scope-detail" class="text-xs mt-1"></p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <a href="/oauth/youtube/start" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white">Connect YouTube OAuth</a>
-            <button id="btn-export-yt-secret" type="button" class="px-4 py-2 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs font-semibold">Copy YOUTUBE_TOKEN_JSON for GitHub Secrets</button>
+            <a href="/oauth/youtube/start" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white">Connect / Reconnect YouTube OAuth</a>
+            <button id="btn-load-yt-playlists" type="button" class="px-4 py-2 rounded-xl border border-sky-700 text-sky-300 hover:bg-sky-950 text-xs font-semibold">📋 Load Channel Playlists</button>
+            <button id="btn-export-yt-secret" type="button" class="px-4 py-2 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs font-semibold">Copy YOUTUBE_TOKEN_JSON</button>
           </div>
+        </div>
+
+        <div id="yt-playlists-panel" class="hidden rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-2">
+          <div class="text-xs font-bold uppercase tracking-wider text-sky-300">Your Existing YouTube Channel Playlists</div>
+          <div id="yt-playlists-list" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs"></div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Default Upload Privacy</label>
             <select id="set-yt-privacy" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="private">Private (Recommended until YouTube OAuth audit)</option>
+              <option value="private">Private</option>
               <option value="unlisted">Unlisted</option>
-              <option value="public">Public (Requires audited GCP app)</option>
+              <option value="public">Public</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">YouTube Category</label>
+            <label class="block text-xs text-slate-400 mb-1">Fallback YouTube Category</label>
             <select id="set-yt-category" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="27">27 — Education (Top RPM for Finance/POV!)</option>
-              <option value="28">28 — Science & Technology (High RPM)</option>
-              <option value="25">25 — News & Politics</option>
-              <option value="24">24 — Entertainment</option>
+              <option value="27">27 — Education (Finance / Info / History)</option>
+              <option value="23">23 — Comedy (Court / Everyday / Family Skits)</option>
+              <option value="24">24 — Entertainment (Christmas Stories / Mystery)</option>
+              <option value="28">28 — Science &amp; Technology</option>
+              <option value="25">25 — News &amp; Politics</option>
             </select>
           </div>
           <div>
@@ -398,14 +508,14 @@
             <input id="set-synthetic-media" type="checkbox" class="w-5 h-5" />
             <div>
               <div class="text-sm font-semibold">Disclose AI Content (`containsSyntheticMedia=true`)</div>
-              <div class="text-xs text-slate-400">Clean disclosure for AI-assisted realistic visuals & voice; does NOT hurt monetization.</div>
+              <div class="text-xs text-slate-400">Clean disclosure for AI-assisted realistic visuals &amp; voice; does NOT hurt monetization.</div>
             </div>
           </label>
           <label class="flex items-center gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 cursor-pointer">
             <input id="set-delete-after" type="checkbox" class="w-5 h-5" />
             <div>
-              <div class="text-sm font-semibold">Auto-Delete Source & Rendered Video After Upload</div>
-              <div class="text-xs text-slate-400">Deletes all raw audio, clips & temporary media immediately to save disk space.</div>
+              <div class="text-sm font-semibold">Auto-Delete Source &amp; Rendered Video After Upload</div>
+              <div class="text-xs text-slate-400">Deletes all raw audio, clips &amp; temporary media immediately to save disk space.</div>
             </div>
           </label>
         </div>
@@ -427,18 +537,18 @@
       </div>
     </section>
 
-    <!-- ===================== TAB 5: FREE AI & GITHUB PULL ===================== -->
+    <!-- ===================== TAB 6: FREE AI & GITHUB PULL ===================== -->
     <section id="tab-providers" class="tab-panel hidden space-y-6">
       <!-- GitHub Pull Updater Card -->
       <div class="glass-card rounded-2xl p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="text-lg font-bold text-white">GitHub Code Sync & Auto-Pull (GCP VM)</h2>
+            <h2 class="text-lg font-bold text-white">GitHub Code Sync &amp; Auto-Pull (GCP VM)</h2>
             <p id="git-status-summary" class="text-xs text-slate-400 mt-1">Checking repository status...</p>
           </div>
           <div class="flex gap-2">
             <button id="btn-git-check" class="px-4 py-2 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs font-semibold">Check Updates</button>
-            <button id="btn-git-pull" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">⬇️ Pull Latest Code from GitHub & Restart</button>
+            <button id="btn-git-pull" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">⬇️ Pull Latest Code from GitHub &amp; Restart</button>
           </div>
         </div>
         <pre id="git-pull-output" class="hidden rounded-xl bg-slate-950 border border-slate-800 p-4 text-xs text-emerald-300 overflow-x-auto max-h-60"></pre>
@@ -489,25 +599,29 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Free Natural Tamil TTS Engine</label>
             <select id="set-tts-provider" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="gemini_tts">Gemini 2.5 Flash Natural TTS (Male & Female + edge-tts backup)</option>
-              <option value="edge_tts">edge-tts Unlimited Natural Valluvar & Pallavi</option>
+              <option value="gemini_tts">Gemini Multi-Model Natural TTS (Single + Multi-Speaker Cast + edge-tts backup)</option>
+              <option value="edge_tts">edge-tts Unlimited Natural Valluvar &amp; Pallavi</option>
             </select>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Free Realistic Visual Generator</label>
             <select id="set-image-provider" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="cloudflare_flux_realistic">Cloudflare FLUX.2 (Native 16:9 & 9:16 4K Look) + Real HD Videos</option>
+              <option value="cloudflare_flux_realistic">Cloudflare FLUX.2 (Native 16:9 &amp; 9:16 4K Look) + Real HD Videos</option>
               <option value="ai_horde">AI Horde Photorealistic Free GPU + Real HD Videos</option>
               <option value="hf_flux">Hugging Face Free FLUX.1-schnell + Real HD Videos</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Realistic AI Video Animation Space (Free I2V)</label>
+            <label class="block text-xs text-slate-400 mb-1">Realistic AI Video Motion Space (Free I2V)</label>
             <input id="set-hf-video-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="multimodalart/wan2-1-fast" />
           </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-slate-800 pt-4">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Optional Free HF ZeroGPU Lip-Sync Space (when Realistic + Lip-Sync selected)</label>
+            <input id="set-hf-lipsync-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="vinthony/SadTalker" />
+          </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">HF Space Timeout (seconds, auto-fallback to zero-jitter HD motion)</label>
             <input id="set-hf-timeout" type="number" min="30" max="300" value="140" class="w-full rounded-xl px-3 py-2 text-sm" />
@@ -521,7 +635,7 @@
         </div>
 
         <div class="flex justify-end">
-          <button id="btn-save-providers" class="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-sm font-bold text-slate-950">Save Free AI & GitHub Settings</button>
+          <button id="btn-save-providers" class="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-sm font-bold text-slate-950">Save Free AI &amp; GitHub Settings</button>
         </div>
       </div>
     </section>

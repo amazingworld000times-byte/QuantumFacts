@@ -29,6 +29,9 @@ from app.auth import (
 )
 from app.config import BASE_DIR, env
 from app.database import (
+    advance_series_episode,
+    bulk_update_series_configs,
+    cache_series_playlist_id,
     delete_anchor,
     get_all_settings,
     get_anchor,
@@ -37,12 +40,15 @@ from app.database import (
     init_db,
     list_anchors,
     list_jobs,
+    list_series_configs,
+    peek_mixer_queue,
     record_covered_story,
     save_youtube_auth,
     update_job,
     update_settings,
     upsert_anchor,
 )
+from app.genres import EPISODE_FORMATS, GENRE_CATALOG, MIXER_MODES, VISUAL_STYLES
 from app.github_ops import get_git_status, pull_latest_from_github, sync_github_actions_secret
 from app.scheduler import (
     SCHEDULE_PRESETS,
@@ -51,7 +57,7 @@ from app.scheduler import (
     scheduler,
     sync_scheduler_from_settings,
 )
-from app.worker.youtube_uploader import YOUTUBE_SCOPES
+from app.worker.youtube_uploader import YOUTUBE_SCOPES, list_channel_playlists, token_has_playlist_scope
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("tamil_studio.api")
@@ -81,6 +87,9 @@ async def lifespan(_app: FastAPI):
         except Exception as exc:
             logger.warning("Could not import YOUTUBE_TOKEN_JSON from env: %s", exc)
     if not scheduler.running:
+        import asyncio as _asyncio
+
+        scheduler._eventloop = _asyncio.get_running_loop()
         scheduler.start()
     sync_scheduler_from_settings()
     logger.info("Tamil AI News Studio dashboard started.")
@@ -148,7 +157,7 @@ async def privacy_policy_page():
         <p><strong>Effective Date:</strong> December 2026</p>
         <p>QuantumFacts Studio is a private automation tool operated solely by the channel owner to render and publish original educational videos to the owner's own YouTube channel via the YouTube Data API v3.</p>
         <h2>Data Accessed</h2>
-        <p>The application requests only <code>youtube.upload</code> and <code>youtube.readonly</code> OAuth scopes strictly to upload videos/thumbnails and display the connected channel title inside the private admin dashboard.</p>
+        <p>The application requests only YouTube Data API v3 scopes (<code>youtube</code>, <code>youtube.upload</code>, and <code>youtube.readonly</code>) strictly to upload videos/thumbnails, organize uploaded videos into the owner's series playlists, and display the connected channel title inside the private admin dashboard.</p>
         <h2>Data Storage &amp; Sharing</h2>
         <p>OAuth credentials are stored exclusively on the owner's private server and private GitHub Actions secrets. No user data is sold, shared with third parties, or accessed for any other account. Temporary rendered media files are automatically deleted immediately after upload.</p>
         <h2>Contact</h2>
@@ -229,21 +238,139 @@ async def dashboard_page(request: Request):
 async def api_overview(_user: str = Depends(require_admin)):
     settings = get_all_settings()
     yt = get_youtube_auth()
+    yt_tok = yt.get("token_json", "") if yt else ""
     return {
         "settings": settings,
         "anchors": list_anchors(),
         "jobs": list_jobs(limit=25),
+        "series": list_series_configs(),
+        "mixer_preview": peek_mixer_queue(settings, count=6),
+        "genres": GENRE_CATALOG,
+        "visual_styles": list(VISUAL_STYLES.values()),
+        "episode_formats": list(EPISODE_FORMATS.values()),
+        "mixer_modes": list(MIXER_MODES.values()),
         "scheduler": get_scheduler_info(),
         "disk": _disk_stats(),
         "git": get_git_status(settings.get("github_branch")),
         "env_keys": _env_key_presence(),
         "youtube": {
-            "connected": bool(yt and yt.get("token_json")),
+            "connected": bool(yt and yt_tok),
+            "has_playlist_scope": token_has_playlist_scope(yt_tok),
             "channel_id": yt.get("channel_id", "") if yt else "",
             "channel_title": yt.get("channel_title", "") if yt else "",
             "updated_at": yt.get("updated_at", "") if yt else "",
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# V8 Multi-Genre Series, Auto-Mixer & Playlist API
+# ---------------------------------------------------------------------------
+
+@app.get("/api/series")
+async def api_list_series(_user: str = Depends(require_admin)):
+    settings = get_all_settings()
+    return {
+        "series": list_series_configs(),
+        "mixer_preview": peek_mixer_queue(settings, count=6),
+        "mixer_mode": settings.get("mixer_mode", "round_robin"),
+        "visual_style": settings.get("visual_style", "realistic_cinema"),
+        "episode_format": settings.get("episode_format", "auto_by_genre"),
+        "auto_add_to_playlist": bool(settings.get("auto_add_to_playlist", True)),
+    }
+
+
+@app.put("/api/series")
+async def api_save_series(request: Request, _user: str = Depends(require_admin)):
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Expected JSON object.")
+    setting_updates: dict[str, Any] = {}
+    for k in ("mixer_mode", "visual_style", "episode_format", "auto_add_to_playlist", "hf_lipsync_space", "content_mode"):
+        if k in payload:
+            setting_updates[k] = payload[k]
+    if payload.get("reset_mixer_cursor"):
+        setting_updates["mixer_cursor"] = 0
+    if setting_updates:
+        update_settings(setting_updates)
+    items = payload.get("series")
+    if isinstance(items, list):
+        bulk_update_series_configs(items)
+    settings = get_all_settings()
+    return {
+        "ok": True,
+        "series": list_series_configs(),
+        "mixer_preview": peek_mixer_queue(settings, count=6),
+        "settings": settings,
+    }
+
+
+@app.post("/api/series/preset")
+async def api_apply_series_preset(request: Request, _user: str = Depends(require_admin)):
+    body = await request.json()
+    preset = str(body.get("preset") or "").strip()
+    cur = list_series_configs()
+    updates: list[dict[str, Any]] = []
+    mixer_mode = "weighted_mix"
+    if preset == "christmas_boost":
+        for s in cur:
+            gid = s["genre_id"]
+            if gid in ("christmas_stories", "christmas_info"):
+                updates.append({"genre_id": gid, "enabled_in_mixer": True, "mixer_weight": 3})
+            elif gid in ("tamil_court_comedy", "pov_life_finance"):
+                updates.append({"genre_id": gid, "enabled_in_mixer": True, "mixer_weight": 1})
+            else:
+                updates.append({"genre_id": gid, "enabled_in_mixer": False, "mixer_weight": 1})
+    elif preset == "comedy_facts_mix":
+        mixer_mode = "round_robin"
+        picks = {"tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy", "pov_life_finance", "world_amazing_realistic"}
+        for s in cur:
+            updates.append({"genre_id": s["genre_id"], "enabled_in_mixer": s["genre_id"] in picks, "mixer_weight": 1})
+    elif preset == "enable_all":
+        mixer_mode = "round_robin"
+        for s in cur:
+            updates.append({"genre_id": s["genre_id"], "enabled_in_mixer": True, "mixer_weight": 1})
+    elif preset == "comedy_christmas_all":
+        mixer_mode = "weighted_mix"
+        picks = {
+            "tamil_court_comedy": 2,
+            "tamil_everyday_comedy": 1,
+            "tamil_family_comedy": 1,
+            "christmas_stories": 2,
+            "christmas_info": 2,
+            "pov_life_finance": 2,
+        }
+        for s in cur:
+            gid = s["genre_id"]
+            updates.append({"genre_id": gid, "enabled_in_mixer": gid in picks, "mixer_weight": picks.get(gid, 1)})
+    else:
+        raise HTTPException(status_code=400, detail=f"Unknown preset: {preset}")
+
+    bulk_update_series_configs(updates)
+    update_settings({"mixer_mode": mixer_mode, "mixer_cursor": 0})
+    settings = get_all_settings()
+    return {
+        "ok": True,
+        "series": list_series_configs(),
+        "mixer_preview": peek_mixer_queue(settings, count=6),
+        "settings": settings,
+    }
+
+
+@app.get("/api/youtube/playlists")
+async def api_list_youtube_playlists(_user: str = Depends(require_admin)):
+    yt = get_youtube_auth()
+    if not yt or not yt.get("token_json"):
+        raise HTTPException(status_code=404, detail="No YouTube channel connected yet.")
+    try:
+        pls = list_channel_playlists(yt["token_json"])
+        return {
+            "ok": True,
+            "has_playlist_scope": token_has_playlist_scope(yt["token_json"]),
+            "playlists": pls,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not fetch YouTube playlists: {exc}") from exc
 
 
 @app.get("/api/settings")
@@ -309,10 +436,13 @@ async def api_delete_anchor(anchor_id: str, _user: str = Depends(require_admin))
 async def api_trigger_job(request: Request, _user: str = Depends(require_admin)):
     body = await request.json()
     job = await dispatch_render_job(
-        trigger_source="manual",
+        trigger_source="manual_mixer" if body.get("use_mixer") or body.get("content_mode") == "__mixer__" else "manual",
         video_mode=body.get("video_mode"),
         anchor_id=body.get("anchor_id"),
         content_mode=body.get("content_mode"),
+        visual_style=body.get("visual_style"),
+        episode_format=body.get("episode_format"),
+        use_mixer=bool(body.get("use_mixer", False)),
         custom_topic=str(body.get("custom_topic", "")).strip(),
         dry_run=bool(body.get("dry_run", False)),
         backend_override=body.get("backend"),
@@ -486,4 +616,19 @@ async def webhook_job_status(request: Request, _ok: None = Depends(verify_webhoo
             str(payload["story_title"]),
             str(payload.get("story_url", "")),
         )
+    job_row = updated or get_job(job_id) or {}
+    g_id = str(payload.get("content_mode") or job_row.get("content_mode") or "")
+    pl_id = str(payload.get("playlist_id") or "")
+    if g_id and pl_id:
+        cache_series_playlist_id(g_id, pl_id)
+    if payload.get("status") == "completed" and not bool(job_row.get("dry_run")) and not bool(payload.get("dry_run")):
+        ep_num = int(payload.get("episode_number") or job_row.get("episode_number") or 0)
+        if g_id and ep_num > 0:
+            advance_series_episode(
+                g_id,
+                episode_number=ep_num,
+                episode_title=str(payload.get("story_title") or job_row.get("story_title") or ""),
+                episode_summary=str(payload.get("episode_summary") or ""),
+                playlist_id=pl_id,
+            )
     return {"ok": True, "job": updated}

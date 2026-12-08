@@ -12,6 +12,9 @@ import feedparser
 import httpx
 from bs4 import BeautifulSoup
 
+from app.genres import get_genre
+from app.worker.genre_seeds import GENRE_STORY_SEEDS
+
 logger = logging.getLogger("tamil_studio.news")
 
 AMAZING_KEYWORDS = (
@@ -441,6 +444,50 @@ def _pick_pov_story_seed(covered_hashes: list[str], blocked_keywords: str) -> Ne
     )
 
 
+def _pick_genre_story_seed(
+    genre_id: str,
+    seeds: list[dict[str, str]],
+    covered_hashes: list[str],
+    blocked_keywords: str,
+    episode_number: int = 0,
+) -> NewsStory:
+    covered_set = set(covered_hashes or [])
+    blocked = [b.strip().lower() for b in blocked_keywords.split(",") if b.strip()]
+    g = get_genre(genre_id)
+
+    uncovered: list[dict[str, str]] = []
+    for seed in seeds:
+        u_hash = compute_url_hash(f"{genre_id}://{seed['slug']}", seed["title"])
+        blob = f"{seed['title']} {seed['summary']}".lower()
+        if any(b in blob for b in blocked):
+            continue
+        if u_hash not in covered_set:
+            uncovered.append({**seed, "url_hash": u_hash})
+
+    if uncovered:
+        # Series genres progress in crisp curated order; non-series genres add light top-5 variety
+        pick = uncovered[0] if g.get("is_series") else random.choice(uncovered[: min(5, len(uncovered))])
+    else:
+        idx = (max(1, episode_number) - 1) % len(seeds) if episode_number > 0 else random.randrange(len(seeds))
+        raw = seeds[idx]
+        part_tag = f"_ep{episode_number}" if episode_number > 0 else f"_v{random.randint(2, 99)}"
+        pick = {**raw, "url_hash": compute_url_hash(f"{genre_id}://{raw['slug']}{part_tag}", raw["title"] + part_tag)}
+
+    title = pick["title"]
+    if g.get("is_series") and episode_number > 0 and f"part {episode_number}" not in title.lower():
+        title = f"{title} - Part {episode_number}"
+
+    return NewsStory(
+        title=title,
+        summary=pick["summary"],
+        url=f"{genre_id}://{pick['slug']}",
+        source=f"QuantumFacts {g['short_name']} Engine",
+        url_hash=pick["url_hash"],
+        image_urls=[],
+        score=10.0,
+    )
+
+
 async def pick_best_story(
     *,
     rss_feeds: list[str],
@@ -448,26 +495,41 @@ async def pick_best_story(
     blocked_keywords: str,
     custom_topic: str = "",
     content_mode: str = "pov_life_finance",
+    episode_number: int = 0,
 ) -> NewsStory:
+    g = get_genre(content_mode)
     if custom_topic.strip():
+        clean_topic = custom_topic.strip()
+        if g.get("is_series") and episode_number > 0 and f"part {episode_number}" not in clean_topic.lower():
+            clean_topic_title = f"{clean_topic} - Part {episode_number}"
+        else:
+            clean_topic_title = clean_topic
         return NewsStory(
-            title=custom_topic.strip(),
+            title=clean_topic_title,
             summary=(
-                f"Create an unforgettable, deeply relatable Tamil POV comic story with real numbers, emotional twists, "
-                f"and actionable life/money lessons about: {custom_topic.strip()}"
-                if content_mode == "pov_life_finance"
-                else f"Deep-dive 2D comic explainer story about: {custom_topic.strip()}"
+                f"Create an authentic, high-retention Tamil {g['name']} episode ({g['pipeline_kind']}) about: {clean_topic}. "
+                f"Style context: {g['description']}"
             ),
             url="",
-            source="Custom Topic",
-            url_hash=compute_url_hash("", custom_topic.strip()),
+            source=f"Custom Topic ({g['short_name']})",
+            url_hash=compute_url_hash(f"custom://{content_mode}/{episode_number}", clean_topic),
             image_urls=[],
             score=10.0,
         )
 
-    # Default Mode: POV Panam style viral Tamil Life / Salary / Money / Business Economics stories!
+    # Curated Genre Seed Banks (Court Comedy, Everyday/Family Comedy, Christmas Stories, Christmas Info, Mystery, History, AI Tech!)
+    if content_mode in GENRE_STORY_SEEDS:
+        # AI & Tech can occasionally blend trending tech RSS if available, otherwise curated seeds
+        return _pick_genre_story_seed(
+            content_mode,
+            GENRE_STORY_SEEDS[content_mode],
+            covered_hashes,
+            blocked_keywords,
+            episode_number=episode_number,
+        )
+
+    # Default Flagship Mode: POV Life & Finance Stories
     if content_mode == "pov_life_finance":
-        # 75% curated high-CTR POV comparison & life-economics stories; 25% live India finance RSS turned into POV!
         if rss_feeds and len(covered_hashes) % 4 == 3:
             fin_feeds = [f for f in rss_feeds if any(k in f.lower() for k in ("india", "finance", "business", "salary", "money"))] or rss_feeds
             candidates = await fetch_candidate_stories(
@@ -485,7 +547,7 @@ async def pick_best_story(
                 return best
         return _pick_pov_story_seed(covered_hashes, blocked_keywords)
 
-    # Secondary Mode: Worldwide Amazing Science / Tech / World News in 2D Comic Style
+    # World Amazing Science / Tech / Global News in Realistic Documentary Style
     candidates = await fetch_candidate_stories(
         rss_feeds=rss_feeds,
         covered_hashes=covered_hashes,

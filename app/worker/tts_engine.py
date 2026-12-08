@@ -11,6 +11,9 @@ from typing import Any
 
 import edge_tts
 import httpx
+import numpy as np
+
+from app.genres import CHARACTER_VOICE_ROLES
 
 logger = logging.getLogger("tamil_studio.tts")
 
@@ -140,6 +143,7 @@ async def _synthesize_gemini_tts(
     modulation_style: str = "natural_storyteller",
     voice_style: str = "",
     bass_boost_db: int = 0,
+    model_offset: int = 0,
 ) -> str:
     """
     100% Free Expressive Natural Male/Female Tamil Voice via Gemini Multi-Model TTS Pool:
@@ -150,6 +154,9 @@ async def _synthesize_gemini_tts(
     available_models = [m for m in GEMINI_TTS_MODELS if m not in _EXHAUSTED_TTS_MODELS]
     if not available_models:
         raise RuntimeError("All Gemini TTS models reached daily free quota")
+    if model_offset and len(available_models) > 1:
+        shift = model_offset % len(available_models)
+        available_models = available_models[shift:] + available_models[:shift]
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
@@ -359,6 +366,7 @@ async def synthesize_scenes_audio_consistent(
     pitch: str = "+0Hz",
     bass_boost_db: int = 0,
     batch_size: int = 5,
+    model_offset: int = 0,
 ) -> list[float]:
     """
     Synthesizes ALL scenes with ONE SINGLE CONSISTENT NATURAL VOICE from start to finish!
@@ -395,6 +403,7 @@ async def synthesize_scenes_audio_consistent(
                     modulation_style=voice_modulation_style,
                     voice_style=voice_style,
                     bass_boost_db=bass_boost_db,
+                    model_offset=model_offset + b_idx,
                 )
                 used_models.append(used_mdl)
                 durs = _split_batched_audio(batch_mp3, texts, sub_paths)
@@ -431,6 +440,193 @@ async def synthesize_scenes_audio_consistent(
             approx = max(3.0, min(12.0, len(clean_text.split()) / 2.4))
             _generate_silent_fallback(out_mp3, approx)
             durs.append(probe_media_duration(out_mp3))
+    return durs
+
+
+def _generate_procedural_sfx_wav(sfx_cue: str, out_wav: Path) -> Path | None:
+    """Generate clean, subtle, 100% copyright-free studio SFX cues (gavel, rimshot, chime, suspense_hit)."""
+    import wave
+
+    cue = (sfx_cue or "").strip().lower()
+    if cue not in ("gavel", "rimshot", "chime", "suspense_hit"):
+        return None
+    sr = 48000
+    dur = 0.85 if cue in ("gavel", "rimshot") else 1.25
+    n = int(sr * dur)
+    t = np.linspace(0.0, dur, n, endpoint=False, dtype=np.float32)
+    sig = np.zeros(n, dtype=np.float32)
+
+    if cue == "gavel":
+        # Two crisp wooden gavel knocks (0.04s and 0.28s)
+        for hit_t in (0.04, 0.28):
+            dt = np.maximum(0.0, t - hit_t)
+            mask = (t >= hit_t).astype(np.float32)
+            env = mask * np.exp(-dt * 34.0)
+            wood = (
+                0.55 * np.sin(2.0 * np.pi * 210.0 * dt)
+                + 0.35 * np.sin(2.0 * np.pi * 465.0 * dt)
+                + 0.20 * np.sin(2.0 * np.pi * 920.0 * dt)
+            )
+            sig += env * wood
+    elif cue == "rimshot":
+        # Light crisp comic ba-dum-tss punchline accent
+        for hit_t, freq, decay, amp in ((0.03, 185.0, 26.0, 0.45), (0.19, 130.0, 22.0, 0.50)):
+            dt = np.maximum(0.0, t - hit_t)
+            mask = (t >= hit_t).astype(np.float32)
+            sig += mask * amp * np.exp(-dt * decay) * np.sin(2.0 * np.pi * freq * dt)
+        # Soft sparkling cymbal shimmer at 0.34s
+        rng = np.random.default_rng(42)
+        noise = rng.standard_normal(n).astype(np.float32)
+        dt_c = np.maximum(0.0, t - 0.34)
+        mask_c = (t >= 0.34).astype(np.float32)
+        sig += mask_c * 0.14 * np.exp(-dt_c * 7.5) * noise
+    elif cue == "chime":
+        # Warm festive Christmas celesta arpeggio (C6 -> E6 -> G6 -> C7)
+        for idx_n, freq in enumerate((1046.5, 1318.5, 1568.0, 2093.0)):
+            hit_t = 0.04 + idx_n * 0.11
+            dt = np.maximum(0.0, t - hit_t)
+            mask = (t >= hit_t).astype(np.float32)
+            env = mask * (1.0 - np.exp(-dt * 90.0)) * np.exp(-dt * 4.5)
+            sig += env * (0.28 * np.sin(2.0 * np.pi * freq * dt) + 0.08 * np.sin(2.0 * np.pi * freq * 2.0 * dt))
+    elif cue == "suspense_hit":
+        # Deep cinema mystery tension hit (dropping 92Hz -> 46Hz sub boom)
+        dt = np.maximum(0.0, t - 0.02)
+        mask = (t >= 0.02).astype(np.float32)
+        freq_sweep = 46.0 + 46.0 * np.exp(-dt * 5.0)
+        phase = 2.0 * np.pi * np.cumsum(freq_sweep) / sr
+        env = mask * (1.0 - np.exp(-dt * 60.0)) * np.exp(-dt * 2.8)
+        sig += env * (0.65 * np.sin(phase) + 0.18 * np.sin(phase * 2.0))
+
+    sig = np.tanh(sig * 0.9) * 0.55
+    pcm16 = np.clip(sig * 32767.0, -32767, 32767).astype(np.int16)
+    stereo = np.repeat(pcm16[:, None], 2, axis=1)
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(stereo.tobytes())
+    return out_wav
+
+
+def _apply_sfx_to_scene_audio(audio_mp3: Path, sfx_cue: str) -> None:
+    """Mix a subtle genre-matched SFX cue cleanly onto a scene's audio (opening for gavel/suspense, tail for rimshot/chime)."""
+    cue = (sfx_cue or "").strip().lower()
+    if cue not in ("gavel", "rimshot", "chime", "suspense_hit") or not audio_mp3.exists():
+        return
+    sfx_wav = audio_mp3.with_name(f"{audio_mp3.stem}_sfx.wav")
+    tmp_out = audio_mp3.with_name(f"{audio_mp3.stem}_sfx_mix.mp3")
+    try:
+        if not _generate_procedural_sfx_wav(cue, sfx_wav):
+            return
+        dur = probe_media_duration(audio_mp3)
+        # Gavel/suspense punctuate start cleanly; rimshot/chime sparkle near end of line!
+        delay_ms = 60 if cue in ("gavel", "suspense_hit") else max(150, int((dur - 0.45) * 1000))
+        vol = 0.34 if cue in ("gavel", "chime") else 0.28
+        subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-i", str(audio_mp3),
+                "-i", str(sfx_wav),
+                "-filter_complex",
+                f"[1:a]adelay={delay_ms}|{delay_ms},volume={vol:.2f}[sfx];"
+                f"[0:a][sfx]amix=inputs=2:duration=first:dropout_transition=0.4[out]",
+                "-map", "[out]",
+                "-c:a", "libmp3lame", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                str(tmp_out),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=40,
+        )
+        if tmp_out.exists() and tmp_out.stat().st_size > 1000:
+            tmp_out.replace(audio_mp3)
+    except Exception as exc:
+        logger.debug("SFX cue '%s' overlay skipped: %s", cue, exc)
+    finally:
+        sfx_wav.unlink(missing_ok=True)
+        tmp_out.unlink(missing_ok=True)
+
+
+async def synthesize_scenes_audio_multispeaker(
+    scenes: list[dict[str, Any]],
+    out_paths: list[Path],
+    *,
+    provider: str = "gemini_tts",
+    default_voice: str = "ta-IN-ValluvarNeural",
+    default_gemini_voice: str = "Orus",
+    voice_modulation_style: str = "natural_storyteller",
+    default_voice_style: str = "",
+    rate: str = "+5%",
+    pitch: str = "+0Hz",
+    bass_boost_db: int = 0,
+    batch_size: int = 6,
+) -> list[float]:
+    """
+    V8 Multi-Speaker Character Cast TTS Engine!
+    Groups scenes by character `speaker_voice_role` (elder_male / authority_male / cheeky_male /
+    normal_male / warm_female / energetic_female) so EVERY character in Court Comedy, Everyday Comedy,
+    Christmas Stories & Mystery Thrillers gets their own distinct, natural Tamil voice — while
+    batching lines per character to stay well inside free Gemini TTS RPM/RPD limits!
+    Also applies subtle procedural SFX cues (gavel, rimshot, chime, suspense_hit) per scene.
+    """
+    has_roles = any(str(s.get("speaker_voice_role") or "").strip() in CHARACTER_VOICE_ROLES for s in scenes)
+    if not has_roles:
+        durs = await synthesize_scenes_audio_consistent(
+            scenes=scenes,
+            out_paths=out_paths,
+            provider=provider,
+            voice=default_voice,
+            gemini_voice=default_gemini_voice,
+            voice_modulation_style=voice_modulation_style,
+            voice_style=default_voice_style,
+            rate=rate,
+            pitch=pitch,
+            bass_boost_db=bass_boost_db,
+            batch_size=batch_size,
+        )
+        for sc, p in zip(scenes, out_paths):
+            _apply_sfx_to_scene_audio(p, str(sc.get("sfx_cue") or ""))
+        return [probe_media_duration(p) if p.exists() else d for p, d in zip(out_paths, durs)]
+
+    # Group scene indices by speaker voice role (typically 3-5 unique roles -> only 3-5 API calls total!)
+    role_groups: dict[str, list[int]] = {}
+    for idx, sc in enumerate(scenes):
+        role = str(sc.get("speaker_voice_role") or "").strip()
+        if role not in CHARACTER_VOICE_ROLES:
+            role = "authority_male"
+        role_groups.setdefault(role, []).append(idx)
+
+    durs = [0.0] * len(scenes)
+    logger.info(
+        "Synthesizing %d multi-speaker scenes across %d distinct Tamil character voices: %s",
+        len(scenes), len(role_groups), ", ".join(f"{r}({len(ixs)})" for r, ixs in role_groups.items()),
+    )
+
+    for g_idx, (role_key, indices) in enumerate(role_groups.items()):
+        if g_idx > 0 and provider == "gemini_tts" and len(_EXHAUSTED_TTS_MODELS) < len(GEMINI_TTS_MODELS):
+            await asyncio.sleep(3.5)
+        rcfg = CHARACTER_VOICE_ROLES[role_key]
+        sub_scenes = [scenes[i] for i in indices]
+        sub_paths = [out_paths[i] for i in indices]
+        sub_durs = await synthesize_scenes_audio_consistent(
+            scenes=sub_scenes,
+            out_paths=sub_paths,
+            provider=provider,
+            voice=rcfg["edge_voice"],
+            gemini_voice=rcfg["gemini_voice"],
+            voice_modulation_style=voice_modulation_style,
+            voice_style=rcfg["direction"],
+            rate=rcfg["edge_rate"],
+            pitch=rcfg["edge_pitch"],
+            bass_boost_db=bass_boost_db,
+            batch_size=batch_size,
+            model_offset=g_idx,
+        )
+        for idx, dur in zip(indices, sub_durs):
+            _apply_sfx_to_scene_audio(out_paths[idx], str(scenes[idx].get("sfx_cue") or ""))
+            durs[idx] = probe_media_duration(out_paths[idx]) if out_paths[idx].exists() else dur
+
     return durs
 
 

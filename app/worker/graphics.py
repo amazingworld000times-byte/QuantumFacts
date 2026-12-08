@@ -539,6 +539,8 @@ def render_youtube_thumbnail(
     right_badge: str = "",
     accent_color: str = "#f5d033",
     channel_name: str = "QuantumFacts",
+    show_vs: bool = True,
+    brand_suffix: str = "POV",
 ) -> Path:
     """
     100% FACELESS 2D Comic Comparison YouTube Thumbnail (1280x720) — ZERO Anchor Photo & ZERO Tofu/Corrupted Fonts!
@@ -577,11 +579,12 @@ def render_youtube_thumbnail(
     if has_left and has_right:
         draw.rectangle([634, 0, 646, height], fill=(12, 15, 24, 255))
         draw.rectangle([637, 0, 643, height], fill=(gr, gg, gb, 255))
-        cx, cy, rad = 640, 260, 52
-        draw.ellipse([cx - rad - 5, cy - rad - 5, cx + rad + 5, cy + rad + 5], fill=(12, 15, 24, 255))
-        draw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(gr, gg, gb, 255))
-        vw = measure_mixed_text(draw, "VS", 44)
-        draw_mixed_text(draw, (cx - vw // 2, cy - 26), "VS", size=44, fill=(15, 18, 28, 255))
+        if show_vs:
+            cx, cy, rad = 640, 260, 52
+            draw.ellipse([cx - rad - 5, cy - rad - 5, cx + rad + 5, cy + rad + 5], fill=(12, 15, 24, 255))
+            draw.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(gr, gg, gb, 255))
+            vw = measure_mixed_text(draw, "VS", 44)
+            draw_mixed_text(draw, (cx - vw // 2, cy - 26), "VS", size=44, fill=(15, 18, 28, 255))
 
     badge_sz = 27
     if left_badge.strip():
@@ -625,7 +628,8 @@ def render_youtube_thumbnail(
         )
         y_pos += int(cur_sz * 1.38)
 
-    pov_txt = sanitize_drawable_text(f"{channel_name[:14]} - POV")
+    tag_label = f"{channel_name[:14]} - {brand_suffix[:16]}" if brand_suffix else channel_name[:18]
+    pov_txt = sanitize_drawable_text(tag_label)
     pov_w = measure_mixed_text(draw, pov_txt, 22) + 32
     draw.rounded_rectangle([width - 28 - pov_w, height - 54, width - 28, height - 18], radius=10, fill=(15, 20, 32, 220))
     draw_mixed_text(draw, (width - 28 - pov_w + 16, height - 47), pov_txt, size=22, fill=(226, 232, 240, 240))

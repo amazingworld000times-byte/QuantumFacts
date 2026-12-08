@@ -1,4 +1,16 @@
-let STATE = { settings: {}, anchors: [], jobs: [], youtube: {}, git: {}, env_keys: {}, scheduler: {}, disk: {} };
+let STATE = {
+  settings: {},
+  anchors: [],
+  jobs: [],
+  series: [],
+  genres: [],
+  mixer_preview: [],
+  youtube: {},
+  git: {},
+  env_keys: {},
+  scheduler: {},
+  disk: {},
+};
 
 const byId = (id) => document.getElementById(id);
 const on = (id, ev, fn) => {
@@ -27,7 +39,7 @@ function showToast(msg, ok = true) {
   }`;
   el.classList.remove("hidden");
   clearTimeout(window.__toastTimer);
-  window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
+  window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 4800);
 }
 
 async function api(url, opts = {}) {
@@ -63,8 +75,55 @@ function statusBadge(status) {
   return `<span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${cls}">${escapeHtml(status)}</span>`;
 }
 
+function getSeriesById(gid) {
+  return (STATE.series || []).find((s) => s.genre_id === gid) || null;
+}
+
+function visualStyleShort(vs) {
+  if (vs === "realistic_lipsync") return "Realistic + Lip-Sync";
+  if (vs === "stylized_3d_cinema") return "3D Cinema";
+  return "Realistic Cinema";
+}
+
+function populateGenreDropdowns() {
+  const series = STATE.series || [];
+  const s = STATE.settings || {};
+
+  // Tab 1 Run Dropdown: Auto-Mixer first + all 10 genres with icons & Part #!
+  const runSel = byId("run-content-mode");
+  if (runSel) {
+    const prev = runSel.value;
+    const nextMix = (STATE.mixer_preview || [])[0];
+    const mixLabel = nextMix
+      ? `🎲 Auto-Mixer (Next: ${nextMix.icon} ${nextMix.short_name}${nextMix.episode_number ? ` Part ${nextMix.episode_number}` : ""})`
+      : "🎲 Auto-Mixer (Next in Queue)";
+    const opts = [
+      `<option value="__mixer__">${escapeHtml(mixLabel)}</option>`,
+      ...series.map((g) => {
+        const part = g.is_series ? ` [Next: Part ${g.next_episode_number}]` : "";
+        return `<option value="${escapeHtml(g.genre_id)}">${escapeHtml(g.icon)} ${escapeHtml(g.name)}${escapeHtml(part)}</option>`;
+      }),
+    ];
+    runSel.innerHTML = opts.join("");
+    if (prev && Array.from(runSel.options).some((o) => o.value === prev)) {
+      runSel.value = prev;
+    } else {
+      runSel.value = s.mixer_mode && s.mixer_mode !== "single" ? "__mixer__" : (s.content_mode || "pov_life_finance");
+    }
+  }
+
+  // Tab 4 Default Single-Genre Dropdown
+  const setSel = byId("set-content-mode");
+  if (setSel) {
+    setSel.innerHTML = series
+      .map((g) => `<option value="${escapeHtml(g.genre_id)}">${escapeHtml(g.icon)} ${escapeHtml(g.name)}</option>`)
+      .join("");
+    setSel.value = s.content_mode || "pov_life_finance";
+  }
+}
+
 function renderOverview() {
-  const { settings = {}, anchors = [], jobs = [], scheduler = {}, disk = {}, git = {}, youtube = {}, env_keys = {} } = STATE;
+  const { settings = {}, anchors = [], jobs = [], scheduler = {}, disk = {}, git = {}, youtube = {}, env_keys = {}, mixer_preview = [], series = [] } = STATE;
   const activeVoice = anchors.find((a) => a.id === settings.selected_anchor_id) || anchors[0];
 
   const schedEl = byId("stat-scheduler");
@@ -75,12 +134,22 @@ function renderOverview() {
   }
   setText(
     "stat-next-run",
-    scheduler.next_run ? `Next run: ${new Date(scheduler.next_run).toLocaleString()}` : "Enable auto-schedule in Tab 3"
+    scheduler.next_run ? `Next run: ${new Date(scheduler.next_run).toLocaleString()}` : "Enable auto-schedule in Tab 4"
   );
 
-  setText("stat-anchor", activeVoice ? activeVoice.name : "—");
-  const cmLabel = settings.content_mode === "world_amazing_comic" ? "World Comic" : "POV Life & Finance";
-  setText("stat-mode", `${cmLabel} • ${settings.video_mode || "both"} • Zero Anchor Photo`);
+  // KPI 2: Mixer Next Up + Visual Style
+  const nextSlot = mixer_preview[0];
+  const enabledCount = series.filter((x) => x.enabled_in_mixer).length;
+  if (nextSlot) {
+    setText(
+      "stat-anchor",
+      `Next: ${nextSlot.icon} ${nextSlot.short_name}${nextSlot.episode_number ? ` Part ${nextSlot.episode_number}` : ""}`
+    );
+  } else {
+    setText("stat-anchor", activeVoice ? activeVoice.name : "—");
+  }
+  const mixTag = settings.mixer_mode === "single" ? "Single Genre" : `Mixer (${enabledCount} genres)`;
+  setText("stat-mode", `${mixTag} • ${visualStyleShort(settings.visual_style)} • ${settings.video_mode || "both"}`);
 
   const ytEl = byId("stat-youtube");
   if (ytEl) {
@@ -88,7 +157,10 @@ function renderOverview() {
       ? `<span class="text-emerald-400">${escapeHtml(youtube.channel_title)}</span>`
       : `<span class="text-amber-400">Not Connected</span>`;
   }
-  setText("stat-privacy", `Privacy: ${settings.youtube_privacy || "private"} • AI tag: ${settings.contains_synthetic_media ? "ON" : "OFF"}`);
+  const plBadge = youtube.connected
+    ? (youtube.has_playlist_scope ? "Playlists: ✓ Ready" : "Playlists: Reconnect OAuth")
+    : "Connect OAuth in Tab 5";
+  setText("stat-privacy", `Privacy: ${settings.youtube_privacy || "private"} • ${plBadge}`);
   setText("stat-disk", `${disk.free_gb ?? "—"} GB free / ${disk.total_gb ?? "—"} GB (${disk.used_percent ?? 0}% used)`);
 
   setText(
@@ -110,7 +182,9 @@ function renderOverview() {
   }
 
   // Quick-run dropdowns
-  setVal("run-content-mode", settings.content_mode || "pov_life_finance");
+  populateGenreDropdowns();
+  setVal("run-visual-style", settings.visual_style || "realistic_cinema");
+  setVal("run-episode-format", settings.episode_format || "auto_by_genre");
   setVal("run-video-mode", settings.video_mode || "both");
   setVal("run-backend", settings.execution_backend || "github_actions");
   const anchorSelect = byId("run-anchor-id");
@@ -124,20 +198,26 @@ function renderOverview() {
   const tbody = byId("jobs-tbody");
   if (tbody) {
     if (!jobs.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">No jobs yet. Click "Generate 2D Comic Video" above to test!</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400">No jobs yet. Pick a genre above or click "Trigger Next Mixer Video"!</td></tr>`;
     } else {
       tbody.innerHTML = jobs
         .map((j) => {
           const links = [];
           if (j.youtube_long_url) links.push(`<a href="${escapeHtml(j.youtube_long_url)}" target="_blank" class="text-purple-400 hover:underline font-medium">Long 16:9</a>`);
           if (j.youtube_short_url) links.push(`<a href="${escapeHtml(j.youtube_short_url)}" target="_blank" class="text-pink-400 hover:underline font-medium">Short 9:16</a>`);
+          if (j.playlist_url) links.push(`<a href="${escapeHtml(j.playlist_url)}" target="_blank" class="text-emerald-400 hover:underline font-medium">📋 Playlist</a>`);
           if (j.github_run_url) {
             if (j.dry_run && j.status === "completed") {
-              links.push(`<a href="${escapeHtml(j.github_run_url)}#artifacts" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 font-semibold">📥 Preview Video (GitHub)</a>`);
+              links.push(`<a href="${escapeHtml(j.github_run_url)}#artifacts" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 font-semibold">📥 Preview</a>`);
             } else {
               links.push(`<a href="${escapeHtml(j.github_run_url)}" target="_blank" class="text-sky-400 hover:underline">GH Run</a>`);
             }
           }
+          const gMeta = getSeriesById(j.content_mode);
+          const gLabel = gMeta ? `${gMeta.icon} ${gMeta.short_name}` : (j.content_mode || "POV Finance");
+          const epPill = Number(j.episode_number || 0) > 0
+            ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 ml-1">Part ${j.episode_number}</span>`
+            : "";
           const cleanupBadge = j.source_deleted
             ? `<span class="text-xs text-emerald-400">Deleted (${j.freed_mb} MB)</span>`
             : `<span class="text-xs text-slate-500">—</span>`;
@@ -149,8 +229,8 @@ function renderOverview() {
               </td>
               <td class="py-3 pr-3">${statusBadge(j.status)} ${j.dry_run ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 ml-1">DRY</span>' : ""}</td>
               <td class="py-3 pr-3 text-xs">
-                <div class="text-slate-200 font-medium">${escapeHtml(j.video_mode)} (${escapeHtml(j.backend)})</div>
-                <div class="text-slate-400">${escapeHtml(j.anchor_id)}</div>
+                <div class="text-slate-200 font-medium">${escapeHtml(gLabel)}${epPill}</div>
+                <div class="text-slate-400">${escapeHtml(visualStyleShort(j.visual_style))} • ${escapeHtml(j.video_mode)}</div>
               </td>
               <td class="py-3 pr-3 max-w-xs truncate text-xs text-slate-300" title="${escapeHtml(j.story_title || j.custom_topic)}">${escapeHtml(j.story_title || j.custom_topic || "Auto-discovering...")}</td>
               <td class="py-3 pr-3 text-xs space-x-2">${links.join(" ") || '<span class="text-slate-500">—</span>'}</td>
@@ -168,6 +248,211 @@ function renderOverview() {
     envWrap.innerHTML = Object.entries(env_keys || {})
       .map(([k, ok]) => `<span class="text-xs px-2.5 py-1 rounded-full ${ok ? "badge-ok" : "badge-warn"}">${ok ? "✓" : "○"} ${escapeHtml(k)}</span>`)
       .join("");
+  }
+}
+
+function renderSeriesAndMixer() {
+  const { settings = {}, series = [], mixer_preview = [], youtube = {} } = STATE;
+
+  setVal("mix-mode", settings.mixer_mode || "round_robin");
+  setVal("mix-visual-style", settings.visual_style || "realistic_cinema");
+  setVal("mix-episode-format", settings.episode_format || "auto_by_genre");
+  setChecked("mix-auto-playlist", settings.auto_add_to_playlist !== false);
+
+  // Playlist scope banner
+  const plBanner = byId("playlist-scope-banner");
+  if (plBanner) {
+    if (!youtube.connected) {
+      plBanner.className = "rounded-xl border border-amber-500/50 bg-amber-950/35 px-4 py-3 text-xs text-amber-200";
+      plBanner.innerHTML = `⚠️ <strong>YouTube Not Connected:</strong> Connect your channel in <strong>Tab 5</strong> to upload videos and auto-create genre playlists.`;
+    } else if (!youtube.has_playlist_scope) {
+      plBanner.className = "rounded-xl border border-amber-500/60 bg-amber-950/40 px-4 py-3 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2";
+      plBanner.innerHTML = `<span>⚠️ <strong>1-Click Playlist Upgrade Needed:</strong> Your existing YouTube token can upload videos, but needs the <code>youtube</code> scope to auto-create &amp; add videos to playlists. Click reconnect once (takes 10s, auto-syncs to GitHub!):</span>
+        <a href="/oauth/youtube/start" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold">🔄 Reconnect YouTube for Auto-Playlists</a>`;
+    } else {
+      plBanner.className = "rounded-xl border border-emerald-600/40 bg-emerald-950/30 px-4 py-3 text-xs text-emerald-200";
+      plBanner.innerHTML = `✅ <strong>Auto-Playlists Active for "${escapeHtml(youtube.channel_title)}":</strong> Every uploaded video (Long &amp; Short) will automatically be added to its matching genre YouTube Playlist (missing playlists are created automatically!).`;
+    }
+  }
+
+  // Mixer queue preview strip
+  const strip = byId("mixer-preview-strip");
+  if (strip) {
+    strip.innerHTML = (mixer_preview || [])
+      .map(
+        (slot) => `
+        <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs">
+          <span class="font-mono text-slate-500">#${slot.slot}</span>
+          <span>${escapeHtml(slot.icon)}</span>
+          <strong class="text-slate-100">${escapeHtml(slot.short_name)}</strong>
+          ${slot.episode_number ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">Part ${slot.episode_number}</span>` : ""}
+        </div>`
+      )
+      .join("");
+  }
+
+  // Render all 10 genre/series cards
+  const grid = byId("series-grid");
+  if (!grid) return;
+  grid.innerHTML = series
+    .map((g) => {
+      const voiceBadge = g.multi_speaker
+        ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 font-semibold">🎭 Multi-Speaker Cast</span>`
+        : `<span class="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 font-semibold">🎙️ Natural Narrator</span>`;
+      const seriesBadge = g.is_series
+        ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">📺 Series (Part ${g.next_episode_number})</span>`
+        : `<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-semibold">🎞️ Standalone / Episodic</span>`;
+      const plLink = g.playlist_url
+        ? `<a href="${escapeHtml(g.playlist_url)}" target="_blank" class="text-[11px] text-emerald-400 hover:underline font-semibold">Open YT Playlist ↗</a>`
+        : `<span class="text-[11px] text-slate-500">Auto-creates on 1st upload</span>`;
+      const pastCount = (g.past_episodes || []).length;
+      const pastHtml = pastCount
+        ? g.past_episodes
+            .slice(-5)
+            .map((e) => `<div class="text-[11px] text-slate-400">• Part ${escapeHtml(e.episode)}: ${escapeHtml(e.title)}</div>`)
+            .join("")
+        : `<div class="text-[11px] text-slate-500 italic">No completed episodes yet.</div>`;
+
+      return `
+        <div class="series-card glass-card rounded-2xl p-5 space-y-3 border ${g.enabled_in_mixer ? "border-amber-500/50" : "border-slate-800/80"}" data-genre-id="${escapeHtml(g.genre_id)}">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <label class="flex items-start gap-2.5 cursor-pointer flex-1 min-w-[200px]">
+              <input type="checkbox" class="sc-enabled w-5 h-5 mt-0.5 rounded" ${g.enabled_in_mixer ? "checked" : ""} />
+              <div>
+                <div class="font-bold text-white text-sm flex items-center gap-1.5">
+                  <span class="text-base">${escapeHtml(g.icon)}</span>
+                  <span>${escapeHtml(g.name)}</span>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(g.description)}</p>
+              </div>
+            </label>
+            <button type="button" onclick="quickRunGenre('${escapeHtml(g.genre_id)}')" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shrink-0">▶ Run Now</button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${voiceBadge}
+            ${seriesBadge}
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">BGM: ${escapeHtml(g.bgm_mood)}</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-1">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-0.5">Mixer Weight</label>
+              <select class="sc-weight w-full rounded-lg px-2 py-1.5 text-xs">
+                ${[1, 2, 3, 4, 5].map((w) => `<option value="${w}" ${Number(g.mixer_weight) === w ? "selected" : ""}>${w}x ${w >= 3 ? "(Boost)" : ""}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-0.5">Next Part #</label>
+              <input type="number" min="1" max="999" class="sc-next-ep w-full rounded-lg px-2 py-1.5 text-xs" value="${Number(g.next_episode_number || 1)}" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-0.5">YT Category</label>
+              <select class="sc-cat w-full rounded-lg px-2 py-1.5 text-xs">
+                <option value="23" ${g.youtube_category_id === "23" ? "selected" : ""}>23 Comedy</option>
+                <option value="24" ${g.youtube_category_id === "24" ? "selected" : ""}>24 Entertainment</option>
+                <option value="27" ${g.youtube_category_id === "27" ? "selected" : ""}>27 Education</option>
+                <option value="28" ${g.youtube_category_id === "28" ? "selected" : ""}>28 Sci &amp; Tech</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
+            <div class="sm:col-span-3">
+              <label class="block text-[11px] text-slate-400 mb-0.5">YouTube Playlist Title (auto-created if new)</label>
+              <input type="text" class="sc-pl-title w-full rounded-lg px-2.5 py-1.5 text-xs" value="${escapeHtml(g.playlist_title)}" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] text-slate-400 mb-0.5">Playlist ID (optional)</label>
+              <input type="text" class="sc-pl-id w-full rounded-lg px-2.5 py-1.5 text-xs font-mono" value="${escapeHtml(g.playlist_id)}" placeholder="Auto (PL...)" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+              <input type="checkbox" class="sc-auto-pl rounded" ${g.auto_playlist ? "checked" : ""} />
+              <span>Auto-add uploads to playlist</span>
+            </label>
+            ${plLink}
+          </div>
+
+          <details class="text-xs text-slate-400">
+            <summary class="cursor-pointer hover:text-slate-200 select-none">Recurring Character &amp; Set Bible + Episode History (${pastCount})</summary>
+            <div class="mt-2 space-y-2">
+              <textarea rows="3" class="sc-char-bible w-full rounded-lg px-2.5 py-1.5 text-xs text-slate-200">${escapeHtml(g.character_bible)}</textarea>
+              <div class="rounded-lg bg-slate-950/70 border border-slate-800 p-2 space-y-1">
+                <div class="text-[10px] uppercase tracking-wider text-slate-500">Completed Episodes Log</div>
+                ${pastHtml}
+              </div>
+            </div>
+          </details>
+        </div>`;
+    })
+    .join("");
+}
+
+function collectSeriesCards() {
+  return Array.from(document.querySelectorAll(".series-card")).map((card) => ({
+    genre_id: card.dataset.genreId,
+    enabled_in_mixer: !!card.querySelector(".sc-enabled")?.checked,
+    mixer_weight: Number(card.querySelector(".sc-weight")?.value || 1),
+    next_episode_number: Number(card.querySelector(".sc-next-ep")?.value || 1),
+    youtube_category_id: card.querySelector(".sc-cat")?.value || "27",
+    playlist_title: (card.querySelector(".sc-pl-title")?.value || "").trim(),
+    playlist_id: (card.querySelector(".sc-pl-id")?.value || "").trim(),
+    auto_playlist: !!card.querySelector(".sc-auto-pl")?.checked,
+    character_bible: (card.querySelector(".sc-char-bible")?.value || "").trim(),
+  }));
+}
+
+async function saveSeriesAndMixer() {
+  try {
+    await api("/api/series", {
+      method: "PUT",
+      body: JSON.stringify({
+        mixer_mode: byId("mix-mode")?.value || "round_robin",
+        visual_style: byId("mix-visual-style")?.value || "realistic_cinema",
+        episode_format: byId("mix-episode-format")?.value || "auto_by_genre",
+        auto_add_to_playlist: !!byId("mix-auto-playlist")?.checked,
+        series: collectSeriesCards(),
+      }),
+    });
+    showToast("Saved all 10 genres, mixer queue, visual style & playlist settings!");
+    await loadOverview();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function applyMixPreset(preset) {
+  try {
+    await api("/api/series/preset", { method: "POST", body: JSON.stringify({ preset }) });
+    showToast("Applied mixer preset & updated queue!");
+    await loadOverview();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function quickRunGenre(genreId) {
+  try {
+    const res = await api("/api/jobs/trigger", {
+      method: "POST",
+      body: JSON.stringify({
+        content_mode: genreId,
+        visual_style: byId("mix-visual-style")?.value || STATE.settings?.visual_style || "realistic_cinema",
+        episode_format: byId("mix-episode-format")?.value || STATE.settings?.episode_format || "auto_by_genre",
+        video_mode: byId("run-video-mode")?.value || STATE.settings?.video_mode || "both",
+        anchor_id: byId("run-anchor-id")?.value || STATE.settings?.selected_anchor_id || "arjun_normal_male",
+        backend: byId("run-backend")?.value || STATE.settings?.execution_backend || "github_actions",
+        dry_run: !!byId("run-dry-run")?.checked,
+      }),
+    });
+    showToast(`Launched ${genreId} job ${res.job.id} (${res.job.status})!`);
+    switchTab("overview");
+    await loadOverview();
+  } catch (err) {
+    showToast(err.message, false);
   }
 }
 
@@ -294,24 +579,24 @@ function updateScheduleQuotaBanner() {
   const runsDay = SCHEDULE_RUNS_PER_DAY[preset];
   if (!runsDay) {
     box.className = "rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5 text-xs text-slate-300";
-    box.innerHTML = `<strong>Custom Cron:</strong> Free YouTube Data API v3 cap is <strong>10,000 units/day</strong> (max <strong>6 uploaded videos/day</strong>: 6 Shorts/Longs or 3 Both runs).`;
+    box.innerHTML = `<strong>Custom Cron:</strong> Free YouTube Data API v3 cap is <strong>10,000 units/day</strong> (max <strong>5-6 uploaded videos/day</strong> with playlists).`;
     return;
   }
   const vidsPerRun = mode === "both" ? 2 : 1;
   const vidsPerDay = Math.round(runsDay * vidsPerRun * 10) / 10;
-  const ytUnits = Math.round(vidsPerDay * 1650);
-  const minsPerRun = mode === "both" ? 32 : mode === "long" ? 28 : 5;
+  const ytUnits = Math.round(vidsPerDay * 1700);
+  const minsPerRun = mode === "both" ? 26 : mode === "long" ? 22 : 5;
   const ghMinsMonth = Math.round(runsDay * minsPerRun * 30);
 
   if (ytUnits > 10000) {
     box.className = "rounded-xl border border-amber-500/60 bg-amber-950/40 px-4 py-2.5 text-xs text-amber-200";
-    box.innerHTML = `⚠️ <strong>Exceeds Free YouTube API Cap (${ytUnits.toLocaleString()} / 10,000 units/day = ${vidsPerDay} videos/day):</strong> YouTube Data API v3 allows max <strong>6 videos/day</strong> free. Use <strong>3x / Day</strong> for <em>Both</em> mode (3 Long + 3 Shorts = 6/day), OR switch Video Mode to <em>Shorts Only</em> / <em>Long-Form Only</em> for <strong>6x / Day</strong>!`;
+    box.innerHTML = `⚠️ <strong>Near/Over Free YouTube API Cap (~${ytUnits.toLocaleString()} / 10,000 units/day = ${vidsPerDay} videos/day):</strong> Use <strong>2x–3x / Day</strong> in <em>Both</em> mode or <strong>4x–5x / Day</strong> in Single mode to stay comfortably inside 10,000 free daily units including playlist inserts.`;
   } else {
     const ghNote = ghMinsMonth > 2000
-      ? `<span class="text-amber-300">Note: ~${ghMinsMonth.toLocaleString()} GitHub min/mo (exceeds private repo 2,000 free min/mo — use Short-only or 2x/day Both to stay 100% free on private repos).</span>`
+      ? `<span class="text-amber-300">~${ghMinsMonth.toLocaleString()} GitHub min/mo (use 2x/day or Focused 3-4m episodes to fit 2,000 free private min/mo).</span>`
       : `<span class="text-emerald-400">Fits 100% inside Free Private GitHub Actions (~${ghMinsMonth.toLocaleString()} / 2,000 min/mo)!</span>`;
     box.className = "rounded-xl border border-emerald-600/40 bg-emerald-950/30 px-4 py-2.5 text-xs text-slate-200";
-    box.innerHTML = `✅ <strong>Estimated Output:</strong> ${vidsPerDay} video(s)/day • <strong>YouTube API:</strong> ${ytUnits.toLocaleString()} / 10,000 free units/day • ${ghNote}`;
+    box.innerHTML = `✅ <strong>Estimated Output:</strong> ${vidsPerDay} video(s)/day • <strong>YouTube API (+Playlists):</strong> ~${ytUnits.toLocaleString()} / 10,000 free units/day • ${ghNote}`;
   }
 }
 
@@ -347,6 +632,18 @@ function renderSettingsForms() {
       ? `Connected to "${yt.channel_title}" (${yt.channel_id}) — last updated ${new Date(yt.updated_at).toLocaleString()}`
       : "Not connected yet. Configure YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in .env, then click Connect YouTube OAuth."
   );
+  const plScopeEl = byId("yt-playlist-scope-detail");
+  if (plScopeEl) {
+    if (!yt.connected) {
+      plScopeEl.textContent = "";
+    } else if (yt.has_playlist_scope) {
+      plScopeEl.className = "text-xs mt-1 text-emerald-400 font-semibold";
+      plScopeEl.textContent = "✓ YouTube Playlist Write Permission Active (auto-creates & adds videos to genre playlists)";
+    } else {
+      plScopeEl.className = "text-xs mt-1 text-amber-300 font-semibold";
+      plScopeEl.textContent = "⚠ Playlist permission missing on old token — click 'Connect / Reconnect YouTube OAuth' once to enable automatic playlist creation & assignment!";
+    }
+  }
   setVal("set-yt-privacy", s.youtube_privacy || "private");
   setVal("set-yt-category", s.youtube_category_id || "27");
   setVal("set-channel-name", s.channel_display_name || "QuantumFacts");
@@ -374,6 +671,7 @@ function renderSettingsForms() {
   setVal("set-tts-provider", s.tts_provider || "gemini_tts");
   setVal("set-image-provider", s.image_provider || "cloudflare_flux_realistic");
   setVal("set-hf-video-space", s.hf_video_space || "multimodalart/wan2-1-fast");
+  setVal("set-hf-lipsync-space", s.hf_lipsync_space || "vinthony/SadTalker");
   setVal("set-hf-timeout", s.hf_space_timeout_sec || 140);
 }
 
@@ -409,6 +707,7 @@ async function loadOverview() {
     if (!data) return;
     STATE = data;
     try { renderOverview(); } catch (e) { console.error("renderOverview error:", e); }
+    try { renderSeriesAndMixer(); } catch (e) { console.error("renderSeriesAndMixer error:", e); }
     try { renderVoiceModels(); } catch (e) { console.error("renderVoiceModels error:", e); }
     try { renderSettingsForms(); } catch (e) { console.error("renderSettingsForms error:", e); }
   } catch (err) {
@@ -469,6 +768,32 @@ async function viewJobLogs(jobId) {
   }
 }
 
+async function launchPipeline(forceMixer = false) {
+  try {
+    const selectedMode = forceMixer ? "__mixer__" : (byId("run-content-mode")?.value || "pov_life_finance");
+    const res = await api("/api/jobs/trigger", {
+      method: "POST",
+      body: JSON.stringify({
+        content_mode: selectedMode,
+        use_mixer: forceMixer || selectedMode === "__mixer__",
+        visual_style: byId("run-visual-style")?.value || "realistic_cinema",
+        episode_format: byId("run-episode-format")?.value || "auto_by_genre",
+        video_mode: byId("run-video-mode")?.value || "both",
+        anchor_id: byId("run-anchor-id")?.value || "arjun_normal_male",
+        backend: byId("run-backend")?.value || "github_actions",
+        custom_topic: (byId("run-custom-topic")?.value || "").trim(),
+        dry_run: !!byId("run-dry-run")?.checked,
+      }),
+    });
+    const gm = getSeriesById(res.job.content_mode);
+    const label = gm ? `${gm.icon} ${gm.short_name}` : res.job.content_mode;
+    showToast(`Launched ${label} — Job ${res.job.id} (${res.job.status})!`);
+    await loadOverview();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
@@ -495,21 +820,42 @@ document.addEventListener("DOMContentLoaded", () => {
     renderRssList(feeds);
   });
 
-  on("btn-trigger-run", "click", async () => {
+  on("btn-trigger-run", "click", () => launchPipeline(false));
+  on("btn-trigger-mixer", "click", () => launchPipeline(true));
+  on("btn-trigger-mixer-tab2", "click", () => {
+    switchTab("overview");
+    launchPipeline(true);
+  });
+
+  on("btn-save-series-top", "click", saveSeriesAndMixer);
+  on("btn-save-series-bottom", "click", saveSeriesAndMixer);
+
+  on("btn-load-yt-playlists", "click", async () => {
     try {
-      const res = await api("/api/jobs/trigger", {
-        method: "POST",
-        body: JSON.stringify({
-          content_mode: byId("run-content-mode")?.value || "pov_life_finance",
-          video_mode: byId("run-video-mode")?.value || "both",
-          anchor_id: byId("run-anchor-id")?.value || "arjun_normal_male",
-          backend: byId("run-backend")?.value || "github_actions",
-          custom_topic: (byId("run-custom-topic")?.value || "").trim(),
-          dry_run: !!byId("run-dry-run")?.checked,
-        }),
-      });
-      showToast(`Job ${res.job.id} launched (${res.job.status})!`);
-      await loadOverview();
+      const data = await api("/api/youtube/playlists");
+      const panel = byId("yt-playlists-panel");
+      const list = byId("yt-playlists-list");
+      if (panel && list) {
+        panel.classList.remove("hidden");
+        const pls = data.playlists || [];
+        if (!pls.length) {
+          list.innerHTML = `<div class="text-slate-400">No playlists created on this channel yet — they will be auto-created on your first upload!</div>`;
+        } else {
+          list.innerHTML = pls
+            .map(
+              (p) => `
+              <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                <div>
+                  <div class="font-semibold text-slate-100">${escapeHtml(p.title)}</div>
+                  <div class="font-mono text-[11px] text-slate-400">${escapeHtml(p.id)} • ${escapeHtml(p.item_count)} video(s) • ${escapeHtml(p.privacy)}</div>
+                </div>
+                <a href="${escapeHtml(p.url)}" target="_blank" class="text-sky-400 hover:underline shrink-0">Open ↗</a>
+              </div>`
+            )
+            .join("");
+        }
+      }
+      showToast(`Loaded ${(data.playlists || []).length} channel playlist(s)!`);
     } catch (err) {
       showToast(err.message, false);
     }
@@ -572,7 +918,7 @@ document.addEventListener("DOMContentLoaded", () => {
           rss_feeds: collectRssFeeds(),
         }),
       });
-      showToast("Schedule, POV style & RSS feeds saved!");
+      showToast("Schedule, style & RSS feeds saved!");
       await loadOverview();
     } catch (err) {
       showToast(err.message, false);
@@ -625,6 +971,7 @@ document.addEventListener("DOMContentLoaded", () => {
           tts_provider: byId("set-tts-provider")?.value,
           image_provider: byId("set-image-provider")?.value,
           hf_video_space: (byId("set-hf-video-space")?.value || "").trim(),
+          hf_lipsync_space: (byId("set-hf-lipsync-space")?.value || "").trim(),
           hf_space_timeout_sec: Number(byId("set-hf-timeout")?.value || 140),
         }),
       });

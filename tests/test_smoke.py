@@ -169,7 +169,137 @@ def test_worker_v7_realistic_dry_run():
     )
 
 
+def test_v8_genres_mixer_playlists_and_comedy_render():
+    from app.database import advance_series_episode, get_series_config, pick_next_mixer_genre, upsert_series_config
+    from app.worker.news_finder import pick_best_story
+    from app.worker.script_writer import generate_storyboard
+    from app.worker.tts_engine import _generate_procedural_sfx_wav
+    from app.worker.video_assembler import generate_genre_bgm_wav
+    from app.worker.youtube_uploader import token_has_playlist_scope
+
+    init_db()
+    with TestClient(app, base_url="https://testserver") as client:
+        r = client.post("/login", data={"username": env.ADMIN_USERNAME, "password": env.ADMIN_PASSWORD}, follow_redirects=False)
+        assert r.status_code == 302
+        ov = client.get("/api/overview").json()
+        assert len(ov["genres"]) == 10, f"Expected 10 genres, got {len(ov['genres'])}"
+        assert len(ov["series"]) == 10
+        genre_ids = {g["id"] for g in ov["genres"]}
+        for required in ("tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy", "christmas_stories", "christmas_info", "pov_life_finance"):
+            assert required in genre_ids, f"Missing genre: {required}"
+        assert len(ov["visual_styles"]) == 3
+        assert len(ov["episode_formats"]) == 4
+        assert len(ov["mixer_preview"]) == 6
+
+        # Test Christmas Boost preset & mixer rotation
+        pr = client.post("/api/series/preset", json={"preset": "christmas_boost"})
+        assert pr.status_code == 200, pr.text
+        pdata = pr.json()
+        xmas_s = next(s for s in pdata["series"] if s["genre_id"] == "christmas_stories")
+        assert xmas_s["enabled_in_mixer"] is True and xmas_s["mixer_weight"] == 3
+        assert len(pdata["mixer_preview"]) == 6
+
+        # Test PUT /api/series saving visual style, playlist title, and Part #
+        sv = client.put(
+            "/api/series",
+            json={
+                "mixer_mode": "round_robin",
+                "visual_style": "realistic_cinema",
+                "episode_format": "auto_by_genre",
+                "auto_add_to_playlist": True,
+                "series": [
+                    {
+                        "genre_id": "tamil_court_comedy",
+                        "enabled_in_mixer": True,
+                        "mixer_weight": 2,
+                        "next_episode_number": 1,
+                        "playlist_title": "Tamil Court Comedy Series - Unexpected Theerppu",
+                        "auto_playlist": True,
+                        "youtube_category_id": "23",
+                    }
+                ],
+            },
+        )
+        assert sv.status_code == 200, sv.text
+        # Restore balanced default preset
+        client.post("/api/series/preset", json={"preset": "comedy_christmas_all"})
+
+    # Test mixer advancement & series episode progression (then restore)
+    picked = pick_next_mixer_genre(advance_cursor=False)
+    assert picked["genre_id"] in genre_ids
+    adv = advance_series_episode("tamil_court_comedy", episode_number=1, episode_title="Test Case Part 1", episode_summary="Fun twist")
+    assert adv["next_episode_number"] == 2
+    upsert_series_config("tamil_court_comedy", {"next_episode_number": 1, "past_episodes": []})
+
+    # Test YouTube playlist scope detector
+    assert token_has_playlist_scope('{"scopes":["https://www.googleapis.com/auth/youtube"]}') is True
+    assert token_has_playlist_scope('{"scopes":["https://www.googleapis.com/auth/youtube.upload"]}') is False
+
+    # Test all 5 BGM moods & 4 SFX cues
+    tmp_sfx = TMP_JOBS_DIR / "_test_v8_audio"
+    tmp_sfx.mkdir(parents=True, exist_ok=True)
+    for mood in ("warm_pov", "comedy_jaunty", "christmas_warm", "mystery_tension", "epic_cinematic"):
+        w = generate_genre_bgm_wav(tmp_sfx / f"bgm_{mood}.wav", 4.5, mood=mood)
+        assert w.exists() and w.stat().st_size > 100_000
+    for cue in ("gavel", "rimshot", "chime", "suspense_hit"):
+        s = _generate_procedural_sfx_wav(cue, tmp_sfx / f"sfx_{cue}.wav")
+        assert s and s.exists() and s.stat().st_size > 40_000
+    import shutil
+    shutil.rmtree(tmp_sfx, ignore_errors=True)
+
+    # Test Christmas Story & Christmas Info seed discovery + storyboard structure
+    async def _check_christmas():
+        s_story = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="christmas_stories", episode_number=1)
+        assert "Part 1" in s_story.title
+        s_info = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="christmas_info", episode_number=1)
+        assert "Part 1" in s_info.title
+        cfg_xmas = dict(DEFAULT_SETTINGS)
+        cfg_xmas["video_mode"] = "short"
+        cfg_xmas["content_mode"] = "christmas_stories"
+        cfg_xmas["episode_number"] = 1
+        sb = await generate_storyboard(s_story, cfg_xmas)
+        assert len(sb.get("short_scenes") or []) >= 2
+        assert any(sc.get("speaker_voice_role") for sc in sb["short_scenes"]), "Christmas story should have multi-speaker roles!"
+        return s_story.title, s_info.title
+
+    x_st, x_in = asyncio.run(_check_christmas())
+    print(f"[PASS] V8 10-Genre Registry, Mixer Presets, Christmas Stories ('{x_st[:48]}...'), Christmas Info ('{x_in[:48]}...'), 5 BGM moods, 4 SFX cues & Playlist Scope checks passed!")
+
+    # Live End-to-End Dry-Run Render: Tamil Court Comedy Part 1 (Realistic Cinema + Multi-Speaker Tamil Voices + Gavel SFX + Comedy BGM!)
+    job_id = "job_smoke_v8_court_comedy"
+    cfg = dict(DEFAULT_SETTINGS)
+    cfg["video_mode"] = "short"
+    cfg["content_mode"] = "tamil_court_comedy"
+    cfg["visual_style"] = "realistic_cinema"
+    cfg["episode_format"] = "focused_3_4m"
+    cfg["episode_number"] = 1
+    cfg["bgm_mood"] = "comedy_jaunty"
+    cfg["caption_style"] = "tanglish_karaoke"
+    cfg["dry_run"] = True
+    cfg["delete_source_after_upload"] = True
+    cfg["image_provider"] = "cloudflare_flux_realistic"
+    cfg["tts_provider"] = "gemini_tts"
+    cfg["enable_stock_broll"] = True
+    cfg["ai_broll_clip_count"] = 0
+    cfg["rss_feeds"] = []
+    cfg["anchor"] = DEFAULT_ANCHORS[0]
+    cfg["target_short_seconds"] = 36
+    cfg["series_character_bible"] = get_series_config("tamil_court_comedy")["character_bible"]
+
+    res = asyncio.run(run_pipeline(job_id, cfg, local_db=True))
+    assert res["status"] == "completed", f"Court Comedy V8 render failed: {res}"
+    assert res["source_deleted"] == 1
+    preview_dir = BASE_DIR / "preview_artifacts"
+    short_mp4 = preview_dir / "final_short.mp4"
+    ok_stream, rep = probe_video_and_audio_quality(short_mp4, 1080, 1920)
+    assert ok_stream, f"V8 Court Comedy quality probe failed: {rep}"
+    print(
+        f"[PASS] Full V8 Multi-Speaker Realistic Tamil Court Comedy Part 1 dry-run render passed "
+        f"({rep['resolution']} @ {rep['bitrate_kbps']} kbps, audio {rep['audio_mean_db']}dB, freed {res['freed_mb']} MB)!"
+    )
+
+
 if __name__ == "__main__":
     test_dashboard_api()
-    test_worker_v7_realistic_dry_run()
-    print("\nALL V4 SMOKE TESTS PASSED SUCCESSFULLY!")
+    test_v8_genres_mixer_playlists_and_comedy_render()
+    print("\nALL V8 MULTI-GENRE STUDIO SMOKE TESTS PASSED SUCCESSFULLY!")

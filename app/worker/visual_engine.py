@@ -17,6 +17,8 @@ import cv2
 import httpx
 import numpy as np
 
+from app.genres import get_genre
+
 logger = logging.getLogger("tamil_studio.visual")
 
 UA_HEADER = {
@@ -33,12 +35,16 @@ CLOUDFLARE_REALISTIC_MODELS = [
 CLOUDFLARE_COMIC_MODELS = CLOUDFLARE_REALISTIC_MODELS
 
 REALISTIC_CINEMA_STYLE_PREFIX = (
-    "ULTRA HIGH RESOLUTION, 4K realistic live-action cinematic film still shot on ARRI Alexa 35mm cinema lens, "
-    "natural South Indian daylight or golden-hour lighting, authentic realistic skin texture and expressive human eyes, "
-    "shallow depth-of-field bokeh, modern everyday Indian casual clothing (cotton shirt, polo tee, dark trousers — "
-    "never festival robes unless temple/wedding), balanced medium-wide framing with generous headroom above heads, "
+    "ULTRA HIGH RESOLUTION, 4K realistic live-action Tamil cinema film still shot on ARRI Alexa 35mm cinema lens, "
+    "natural cinematic lighting, authentic realistic human skin texture and vivid expressive faces, "
+    "shallow depth-of-field film bokeh, balanced medium-wide framing with generous headroom above heads, "
     "strictly NO cartoon, NO anime, NO comic illustration, NO drawing, NO text, NO words, NO letters, NO numbers, "
     "NO watermarks, blank unmarked paper and screens"
+)
+STYLIZED_3D_CINEMA_PREFIX = (
+    "ULTRA HIGH RESOLUTION 4K stylized 3D animated cinema still in modern Pixar/feature-film quality, "
+    "expressive South Indian characters with warm studio rim lighting, rich textures, clean depth-of-field, "
+    "balanced framing with generous headroom above heads, strictly NO text, NO words, NO letters, NO watermarks"
 )
 POV_COMIC_STYLE_PREFIX = REALISTIC_CINEMA_STYLE_PREFIX
 
@@ -457,15 +463,27 @@ async def acquire_real_hd_video_clip(
 # 3. HIGH-RES PHOTOREALISTIC CINEMA GENERATORS (Cloudflare FLUX.2 -> HF -> AI Horde -> HD Photos)
 # ---------------------------------------------------------------------------
 
-def build_realistic_prompt(scene_prompt: str, character_bible: str = "", orientation: str = "landscape") -> str:
+def build_realistic_prompt(
+    scene_prompt: str,
+    character_bible: str = "",
+    orientation: str = "landscape",
+    *,
+    visual_style: str = "realistic_cinema",
+    content_mode: str = "pov_life_finance",
+) -> str:
+    genre = get_genre(content_mode)
+    world_cue = str(genre.get("visual_world_cue") or "").strip()
+    is_3d = (visual_style or "").strip() == "stylized_3d_cinema"
+    base_prefix = STYLIZED_3D_CINEMA_PREFIX if is_3d else REALISTIC_CINEMA_STYLE_PREFIX
     framing = (
-        "cinematic 16:9 widescreen 4K live-action shot with clean headroom above heads"
+        "cinematic 16:9 widescreen 4K shot with clean headroom above heads"
         if orientation == "landscape"
-        else "vertical 9:16 cinema 4K shot with open sky/background headroom in top 25% above person"
+        else "vertical 9:16 cinema 4K shot with open headroom in top 25% above subject"
     )
-    char_part = f"People: {character_bible.strip()[:220]}. " if character_bible.strip() else ""
-    scene_part = scene_prompt.strip()[:360]
-    return f"{REALISTIC_CINEMA_STYLE_PREFIX}, {framing}. {char_part}Scene: {scene_part}"
+    world_part = f"World & Wardrobe: {world_cue[:210]}. " if world_cue else ""
+    char_part = f"Cast: {character_bible.strip()[:260]}. " if character_bible.strip() else ""
+    scene_part = scene_prompt.strip()[:380]
+    return f"{base_prefix}, {framing}. {world_part}{char_part}Scene: {scene_part}"
 
 
 build_comic_prompt = build_realistic_prompt
@@ -755,17 +773,25 @@ async def acquire_realistic_scene_image(
     image_provider: str = "cloudflare_flux_realistic",
     fallback_urls: list[str] | None = None,
     orientation: str = "landscape",
+    visual_style: str = "realistic_cinema",
+    content_mode: str = "pov_life_finance",
 ) -> Path | None:
     """
-    Guarantees a HIGH-RESOLUTION PHOTOREALISTIC cinematic still (native 16:9 or 9:16):
+    Guarantees a HIGH-RESOLUTION PHOTOREALISTIC (or 3D Cinema) still (native 16:9 or 9:16):
       1. Cloudflare Workers AI FLUX.2-klein-4b (native 1344x768 or 768x1344!)
       2. Hugging Face Free FLUX.1-schnell Space
       3. Optional Pollinations FLUX
-      4. AI Horde Photorealistic SDXL Free GPU
-      5. Clean High-Res Openverse / Wikimedia Photography (with gentle cinema polish — ZERO cartoon filter!)
+      4. Clean High-Res Openverse / Wikimedia Photography
+      5. AI Horde Photorealistic SDXL Free GPU
     """
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    cinema_prompt = build_realistic_prompt(scene_prompt, character_bible, orientation=orientation)
+    cinema_prompt = build_realistic_prompt(
+        scene_prompt,
+        character_bible,
+        orientation=orientation,
+        visual_style=visual_style,
+        content_mode=content_mode,
+    )
     w, h = (1344, 768) if orientation == "landscape" else (768, 1344)
 
     # 1. Cloudflare FLUX.2-klein-4b / FLUX.1-schnell
@@ -923,6 +949,62 @@ def maybe_animate_realistic_clip(
 maybe_animate_comic_panel = maybe_animate_realistic_clip
 
 
+def _sync_call_hf_lipsync(space_id: str, image_path: Path, audio_path: Path, out_mp4: Path) -> Path:
+    from gradio_client import handle_file
+
+    hf_token = os.getenv("HF_TOKEN", "").strip() or None
+    cl = _make_gradio_client(space_id, hf_token)
+    res = cl.predict(
+        handle_file(str(image_path)),
+        handle_file(str(audio_path)),
+        "crop",
+        True,
+        True,
+        0,
+        256,
+        0,
+        api_name="/test",
+    )
+    found = _extract_video_path(res)
+    if not found or not os.path.exists(found):
+        raise RuntimeError(f"HF Lip-Sync '{space_id}' returned no video")
+    shutil.copy2(found, out_mp4)
+    return out_mp4
+
+
+def maybe_animate_lipsync_clip(
+    *,
+    image_path: Path | None,
+    audio_path: Path | None,
+    out_mp4: Path,
+    space_id: str,
+    tracker: QuotaTracker,
+    timeout_sec: int = 85,
+) -> Path | None:
+    """Optional free HF ZeroGPU lip-sync attempt (used ONLY when user picks 'realistic_lipsync' in UI)."""
+    if tracker.zerogpu_exhausted or not image_path or not image_path.exists() or not audio_path or not audio_path.exists():
+        return None
+    if not os.getenv("HF_TOKEN", "").strip() or not (space_id or "").strip():
+        return None
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        fut = pool.submit(_sync_call_hf_lipsync, space_id.strip(), image_path, audio_path, out_mp4)
+        try:
+            res = fut.result(timeout=timeout_sec)
+            ok, reason = validate_real_video_local(res, min_width=240, min_dur=1.2)
+            if ok:
+                logger.info("Generated free HF ZeroGPU lip-sync close-up (%s) via %s!", reason, space_id)
+                return res
+            res.unlink(missing_ok=True)
+        except FuturesTimeout:
+            logger.debug("HF lip-sync timed out after %ss — falling back cleanly to cinema motion.", timeout_sec)
+        except Exception as exc:
+            err_s = str(exc)
+            if "ZeroGPU" in err_s or "quota" in err_s.lower():
+                tracker.zerogpu_exhausted = True
+            logger.debug("HF lip-sync skipped (%s) — falling back cleanly to cinema motion.", err_s[:120])
+    return None
+
+
 async def acquire_realistic_visual_shot(
     *,
     prompt: str,
@@ -936,24 +1018,30 @@ async def acquire_realistic_visual_shot(
     ai_video_budget: list[int],
     orientation: str = "landscape",
     prefer_real_stock_video: bool = False,
+    scene_audio_path: Path | None = None,
 ) -> tuple[Path | None, bool, Path | None]:
     """
-    Acquire ONE high-resolution realistic visual shot (either real HD moving video, HF AI animated video,
-    or native high-res photorealistic still ready for zero-jitter subpixel cinema camera glide).
+    Acquire ONE high-resolution visual shot (real HD moving video, HF AI animated / optional lip-sync video,
+    or native high-res cinema still ready for zero-jitter subpixel camera glide).
     Returns: (asset_path, is_video, poster_still_path)
     """
     vid_out = work_dir / f"shot_{shot_id}_vid.mp4"
     img_out = work_dir / f"shot_{shot_id}_still.jpg"
     enable_stock_vid = bool(config.get("enable_stock_broll", True))
+    visual_style = str(config.get("visual_style") or "realistic_cinema")
+    content_mode = str(config.get("content_mode") or "pov_life_finance")
+    genre = get_genre(content_mode)
+    # Comedy skits & 3D Cinema need consistent cast visuals rather than random stock footage on character shots!
+    allow_stock_here = enable_stock_vid and (visual_style != "stylized_3d_cinema") and (genre["pipeline_kind"] != "comedy_skit")
 
-    # Option A: Real moving HD B-roll video (for B-roll cuts or when Cloudflare quota is exhausted!)
-    if enable_stock_vid and (prefer_real_stock_video or tracker.cf_exhausted):
+    # Option A: Real moving HD B-roll video (for B-roll cuts on documentaries/POV or when Cloudflare quota exhausted)
+    if allow_stock_here and (prefer_real_stock_video or tracker.cf_exhausted):
         real_vid = await acquire_real_hd_video_clip(stock_query, vid_out, tracker, orientation=orientation)
         if real_vid and real_vid.exists():
             poster = extract_video_poster_still(real_vid, img_out)
             return real_vid, True, poster
 
-    # Option B: Generate high-res native photorealistic still (Cloudflare FLUX.2 / HF / AI Horde / Openverse HD)
+    # Option B: Generate high-res native cinema still (Cloudflare FLUX.2 / HF / AI Horde / Openverse HD)
     still = await acquire_realistic_scene_image(
         scene_prompt=prompt,
         character_bible=character_bible,
@@ -963,9 +1051,38 @@ async def acquire_realistic_visual_shot(
         image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
         fallback_urls=story_fallback_images,
         orientation=orientation,
+        visual_style=visual_style,
+        content_mode=content_mode,
     )
 
-    # Animate hero realistic stills into real live-action motion via free HF Wan 2.1 Fast (non-blocking)!
+    # Option C1: Optional free HF ZeroGPU Lip-Sync when user explicitly selected 'realistic_lipsync' in UI!
+    if (
+        visual_style == "realistic_lipsync"
+        and still
+        and still.exists()
+        and scene_audio_path
+        and scene_audio_path.exists()
+        and ai_video_budget[0] > 0
+        and not tracker.zerogpu_exhausted
+    ):
+        ls_space = str(config.get("hf_talking_head_space") or config.get("hf_lipsync_space") or "").strip()
+        if ls_space:
+            ai_video_budget[0] -= 1
+            ls_vid = await asyncio.to_thread(
+                maybe_animate_lipsync_clip,
+                image_path=still,
+                audio_path=scene_audio_path,
+                out_mp4=vid_out,
+                space_id=ls_space,
+                tracker=tracker,
+                timeout_sec=min(80, int(config.get("hf_space_timeout_sec", 80))),
+            )
+            if ls_vid and ls_vid.exists():
+                return ls_vid, True, still
+            if not tracker.zerogpu_exhausted:
+                ai_video_budget[0] += 1
+
+    # Option C2: Animate hero realistic stills into real live-action motion via free HF Wan 2.1 Fast (non-blocking)!
     if (
         still
         and still.exists()

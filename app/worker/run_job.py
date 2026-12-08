@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from app.config import BASE_DIR, TMP_JOBS_DIR
+from app.genres import get_genre
 from app.worker.cleanup import delete_job_workspace
 from app.worker.graphics import (
     render_comic_fallback_card,
@@ -34,7 +35,7 @@ from app.worker.qa_validator import (
     probe_video_and_audio_quality,
 )
 from app.worker.script_writer import generate_storyboard
-from app.worker.tts_engine import build_srt_file, synthesize_scenes_audio_consistent
+from app.worker.tts_engine import build_srt_file, synthesize_scenes_audio_multispeaker
 from app.worker.video_assembler import (
     BEAT_XFADE_SEC,
     XFADE_SEC,
@@ -65,7 +66,14 @@ async def report_status(
     local_db: bool = False,
 ) -> None:
     if local_db:
-        from app.database import init_db, record_covered_story, update_job
+        from app.database import (
+            advance_series_episode,
+            cache_series_playlist_id,
+            get_job,
+            init_db,
+            record_covered_story,
+            update_job,
+        )
 
         init_db()
         update_job(job_id, payload)
@@ -75,6 +83,21 @@ async def report_status(
                 payload["story_title"],
                 payload.get("story_url", ""),
             )
+        job_row = get_job(job_id) or {}
+        g_id = str(payload.get("content_mode") or job_row.get("content_mode") or "")
+        pl_id = str(payload.get("playlist_id") or "")
+        if g_id and pl_id:
+            cache_series_playlist_id(g_id, pl_id)
+        if payload.get("status") == "completed" and not bool(job_row.get("dry_run")) and not bool(payload.get("dry_run")):
+            ep_num = int(payload.get("episode_number") or job_row.get("episode_number") or 0)
+            if g_id and ep_num > 0:
+                advance_series_episode(
+                    g_id,
+                    episode_number=ep_num,
+                    episode_title=str(payload.get("story_title") or job_row.get("story_title") or ""),
+                    episode_summary=str(payload.get("episode_summary") or ""),
+                    playlist_id=pl_id,
+                )
         return
 
     webhook_url = os.getenv("DASHBOARD_WEBHOOK_URL", "").strip()
@@ -248,7 +271,28 @@ def _render_single_scene_clip_sync(
         return out_p
 
     beat_videos: list[tuple[Path, float]] = []
-    if has_shot_3 and asset_2 and asset_3:
+    skip_mg = bool(sc.get("skip_motion_beat") or not motion_beat)
+    if skip_mg:
+        # Pure Cinema Shot/Reverse-Shot mode (Tamil Court Comedy, Everyday/Family Comedy, Christmas Stories, Mystery Drama!)
+        if has_shot_3 and asset_2 and asset_3:
+            d1 = round(total_scene_dur * 0.37 + BEAT_XFADE_SEC + 0.05, 3)
+            d2 = round(total_scene_dur * 0.33 + BEAT_XFADE_SEC + 0.05, 3)
+            d3 = round(total_scene_dur * 0.32 + 0.12, 3)
+            b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 3, ov1_png)
+            b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 3 + 1, None)
+            b3 = _render_visual_slot(asset_3, is_vid_3, work_dir / f"{prefix}_s{idx:02d}_b3.mp4", d3, idx * 3 + 2, None)
+            beat_videos.extend([(b1, d1), (b2, d2), (b3, d3)])
+        elif has_shot_2 and asset_2:
+            d1 = round(total_scene_dur * 0.56 + BEAT_XFADE_SEC + 0.06, 3)
+            d2 = round(total_scene_dur * 0.46 + 0.12, 3)
+            b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png)
+            b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 2 + 1, None)
+            beat_videos.extend([(b1, d1), (b2, d2)])
+        else:
+            d1 = round(total_scene_dur + 0.12, 3)
+            b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png)
+            beat_videos.append((b1, d1))
+    elif has_shot_3 and asset_2 and asset_3:
         # 4 crisp beats per long statement: Realistic Shot 1 -> Real HD B-roll/Shot 2 -> Animated Chart/Question -> Realistic Shot 3!
         d1 = round(total_scene_dur * 0.27 + BEAT_XFADE_SEC + 0.05, 3)
         d2 = round(total_scene_dur * 0.24 + BEAT_XFADE_SEC + 0.05, 3)
@@ -362,16 +406,16 @@ async def _render_comic_sequence_with_qa(
         if qa_log is not None:
             qa_log.append(msg)
 
-    # Step A: Voiceover synthesis (Natural Normal Male or Female Voice — Zero Deep Bass!)
+    # Step A: Voiceover synthesis (Multi-Speaker Character Cast for Comedies/Dramas OR Natural Narrator + SFX!)
     audio_paths = [work_dir / f"{prefix}_scene_{i:02d}.mp3" for i in range(1, len(scenes) + 1)]
-    scene_durations = await synthesize_scenes_audio_consistent(
+    scene_durations = await synthesize_scenes_audio_multispeaker(
         scenes=scenes,
         out_paths=audio_paths,
         provider=tts_provider,
-        voice=anchor.get("tts_voice", "ta-IN-ValluvarNeural"),
-        gemini_voice=gemini_voice,
+        default_voice=anchor.get("tts_voice", "ta-IN-ValluvarNeural"),
+        default_gemini_voice=gemini_voice,
         voice_modulation_style=voice_mod_style,
-        voice_style=voice_style,
+        default_voice_style=voice_style,
         rate=anchor.get("tts_rate", "+5%"),
         pitch=anchor.get("tts_pitch", "+0Hz"),
         bass_boost_db=bass_boost_db,
@@ -428,6 +472,7 @@ async def _render_comic_sequence_with_qa(
                     ai_video_budget=ai_video_budget,
                     orientation=orientation,
                     prefer_real_stock_video=False,
+                    scene_audio_path=item["audio"],
                 )
 
             if not asset1 or not asset1.exists() or not img1 or not img1.exists():
@@ -536,6 +581,8 @@ async def _render_comic_sequence_with_qa(
                         image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
                         fallback_urls=story.image_urls,
                         orientation=orientation,
+                        visual_style=config.get("visual_style", "realistic_cinema"),
+                        content_mode=config.get("content_mode", "pov_life_finance"),
                     )
                     if new_img and new_img.exists():
                         meta["scene"][meta["img_slot"]] = new_img
@@ -589,9 +636,10 @@ async def _render_comic_sequence_with_qa(
     clip_durations = [it["clip_dur"] for it in active_items]
     srt_entries = [{"duration": it["seg_dur"], "narration": it["sc"].get("narration", "")} for it in active_items]
 
+    bgm_mood = str(config.get("bgm_mood") or get_genre(config.get("content_mode", "pov_life_finance")).get("bgm_mood", "warm_pov"))
     out_master = work_dir / f"final_{prefix}.mp4"
     srt_path = build_srt_file(srt_entries, work_dir / f"{prefix}_subtitles.srt")
-    concatenate_clips(clips, out_master, clip_durations=clip_durations, srt_path=srt_path, add_ambient_pad=True, smooth_xfade=True)
+    concatenate_clips(clips, out_master, clip_durations=clip_durations, srt_path=srt_path, add_ambient_pad=True, smooth_xfade=True, bgm_mood=bgm_mood)
 
     # Step E: Final Video QA Audit + Self-Healing Scene Redo Pass (up to 2 passes!)
     for qa_pass in range(1, 3):
@@ -652,6 +700,8 @@ async def _render_comic_sequence_with_qa(
                             image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
                             fallback_urls=story.image_urls,
                             orientation=orientation,
+                            visual_style=config.get("visual_style", "realistic_cinema"),
+                            content_mode=config.get("content_mode", "pov_life_finance"),
                         )
                         if fresh and fresh.exists():
                             match[a_slot] = fresh
@@ -693,6 +743,7 @@ async def _render_comic_sequence_with_qa(
             srt_path=srt_path,
             add_ambient_pad=True,
             smooth_xfade=True,
+            bgm_mood=bgm_mood,
         )
 
     return out_master, srt_entries, all_visual_stills
@@ -709,6 +760,9 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
 
     video_mode = config.get("video_mode", "both")
     content_mode = config.get("content_mode", "pov_life_finance")
+    visual_style = config.get("visual_style", "realistic_cinema")
+    episode_number = int(config.get("episode_number") or 0)
+    genre_meta = get_genre(content_mode)
     dry_run = bool(config.get("dry_run", False))
     delete_after = bool(config.get("delete_source_after_upload", True))
     anchor = config.get("anchor", {})
@@ -718,11 +772,18 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
 
     result: dict[str, Any] = {
         "status": "running",
+        "content_mode": content_mode,
+        "episode_number": episode_number,
+        "visual_style": visual_style,
         "story_title": "",
         "story_url": "",
         "story_hash": "",
+        "episode_summary": "",
         "youtube_long_url": "",
         "youtube_short_url": "",
+        "playlist_id": str(config.get("playlist_id") or ""),
+        "playlist_url": "",
+        "dry_run": dry_run,
         "source_deleted": 0,
         "freed_mb": 0.0,
         "error_message": "",
@@ -753,13 +814,17 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                     "(this now auto-syncs YOUTUBE_TOKEN_JSON to GitHub Secrets!)."
                 ) from yt_exc
 
-        log(f"Step 1/6: Discovering story (content_mode={content_mode}, voice={anchor.get('name', 'Arjun')})...")
+        log(
+            f"Step 1/6: Discovering story (genre={genre_meta['name']}, style={visual_style}, "
+            f"part={episode_number or 'standalone'}, voice={anchor.get('name', 'Arjun')})..."
+        )
         story = await pick_best_story(
             rss_feeds=config.get("rss_feeds") or [],
             covered_hashes=config.get("covered_hashes") or [],
             blocked_keywords=config.get("blocked_keywords", ""),
             custom_topic=config.get("custom_topic", ""),
             content_mode=content_mode,
+            episode_number=episode_number,
         )
         result["story_title"] = story.title
         result["story_url"] = story.url
@@ -771,8 +836,9 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             local_db=local_db,
         )
 
-        log("Step 2/6: Writing FULL 3-Act POV storyboard + Pre-Render Font & Chart QA...")
+        log(f"Step 2/6: Writing {genre_meta['pipeline_kind']} screenplay + Pre-Render Font & Chart QA...")
         storyboard = await generate_storyboard(story, config)
+        result["episode_summary"] = str(storyboard.get("episode_summary") or story.summary[:220])
         qa_notes = audit_and_fix_storyboard(storyboard, is_short=False)
         qa_notes.extend(audit_and_fix_storyboard(storyboard, is_short=True))
         if qa_notes:
@@ -842,9 +908,11 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             if final_short_mp4 and final_short_mp4.exists():
                 log(f"Short verified & rendered: {final_short_mp4.name} ({final_short_mp4.stat().st_size / (1024*1024):.2f} MB)")
 
-        # High-CTR 100% Faceless 2D Comic Thumbnail + Tofu Check
+        # High-CTR Genre-Aware Realistic Cinema Thumbnail + Tofu Check
         left_comic = all_comic_stills[0] if len(all_comic_stills) >= 1 else None
         right_comic = all_comic_stills[min(1, len(all_comic_stills) - 1)] if len(all_comic_stills) >= 2 else None
+        is_pov_vs = genre_meta.get("pipeline_kind") == "pov_narrative"
+        brand_suf = "POV" if is_pov_vs else genre_meta.get("short_name", "")
         thumb_path = render_youtube_thumbnail(
             work_dir / "thumbnail.jpg",
             headline=storyboard.get("thumbnail_headline", story.title[:36]),
@@ -854,6 +922,8 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             right_badge=storyboard.get("thumbnail_right_badge", ""),
             accent_color=accent_color,
             channel_name=channel_name,
+            show_vs=is_pov_vs,
+            brand_suffix=brand_suf,
         )
         ok_th, msg_th = detect_tofu_boxes_in_png(thumb_path)
         if not ok_th:
@@ -863,10 +933,12 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 headline=story.title[:32],
                 left_comic_path=left_comic,
                 right_comic_path=right_comic,
-                left_badge="OPTION A",
-                right_badge="OPTION B",
+                left_badge=genre_meta.get("short_name", "HIGHLIGHT").upper()[:16],
+                right_badge=f"PART {episode_number}" if episode_number > 0 else "EXPLAINED",
                 accent_color=accent_color,
                 channel_name=channel_name,
+                show_vs=is_pov_vs,
+                brand_suffix=brand_suf,
             )
 
         if dry_run:
@@ -896,19 +968,37 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             full_desc = f"{storyboard.get('youtube_description', story.title)}{src_line}\n\n{footer}\n{hashtags}".strip()
 
             upload_warnings: list[str] = []
+            pl_id = str(config.get("playlist_id") or "").strip()
+            pl_title = str(config.get("playlist_title") or genre_meta.get("default_playlist_title") or "").strip()
+            pl_desc = str(config.get("playlist_description") or genre_meta.get("default_playlist_desc") or "").strip()
+            auto_pl = bool(config.get("auto_add_to_playlist", True))
+            yt_cat = str(config.get("youtube_category_id") or genre_meta.get("default_category_id") or "27")
+
             if final_long_mp4 and final_long_mp4.exists():
                 up_long = upload_video_to_youtube(
                     video_path=final_long_mp4,
                     title=storyboard.get("youtube_title", story.title),
                     description=full_desc,
                     tags=storyboard.get("tags", []),
-                    category_id=config.get("youtube_category_id", "27"),
+                    category_id=yt_cat,
                     privacy_status=config.get("youtube_privacy", "private"),
                     contains_synthetic_media=bool(config.get("contains_synthetic_media", True)),
                     thumbnail_path=thumb_path,
                     token_json_str=token_json,
+                    playlist_id=pl_id,
+                    playlist_title=pl_title,
+                    playlist_description=pl_desc,
+                    auto_playlist=auto_pl,
                 )
                 result["youtube_long_url"] = up_long["url"]
+                if up_long.get("playlist_id"):
+                    pl_id = up_long["playlist_id"]
+                    result["playlist_id"] = pl_id
+                    result["playlist_url"] = up_long.get("playlist_url", "")
+                    log(f"Added Long-Form to YouTube Playlist '{pl_title}': {result['playlist_url']}")
+                if up_long.get("playlist_warning"):
+                    upload_warnings.append(up_long["playlist_warning"])
+                    log(f"NOTE: {up_long['playlist_warning']}")
                 log(f"Uploaded Long-Form: {up_long['url']}")
 
             if final_short_mp4 and final_short_mp4.exists():
@@ -922,13 +1012,23 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                         title=storyboard.get("short_title", f"{story.title[:75]} #Shorts"),
                         description=short_desc.strip(),
                         tags=list(dict.fromkeys(["Shorts"] + storyboard.get("tags", []))),
-                        category_id=config.get("youtube_category_id", "27"),
+                        category_id=yt_cat,
                         privacy_status=config.get("youtube_privacy", "private"),
                         contains_synthetic_media=bool(config.get("contains_synthetic_media", True)),
                         thumbnail_path=None,
                         token_json_str=token_json,
+                        playlist_id=pl_id,
+                        playlist_title=pl_title,
+                        playlist_description=pl_desc,
+                        auto_playlist=auto_pl,
                     )
                     result["youtube_short_url"] = up_short["url"]
+                    if up_short.get("playlist_id") and not result["playlist_id"]:
+                        result["playlist_id"] = up_short["playlist_id"]
+                        result["playlist_url"] = up_short.get("playlist_url", "")
+                        log(f"Added Short to YouTube Playlist '{pl_title}': {result['playlist_url']}")
+                    if up_short.get("playlist_warning") and up_short["playlist_warning"] not in upload_warnings:
+                        upload_warnings.append(up_short["playlist_warning"])
                     log(f"Uploaded Short: {up_short['url']}")
                 except Exception as short_exc:
                     if result["youtube_long_url"]:
