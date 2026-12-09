@@ -107,6 +107,7 @@
             <label class="block text-xs text-slate-400 mb-1">Episode Length / Pacing</label>
             <select id="run-episode-format" class="w-full rounded-xl px-3 py-2 text-sm">
               <option value="auto_by_genre">Auto by Genre (3-4m Comedy • 8-10m Info)</option>
+              <option value="animated_short_100">🎬 100% AI-Animated Short (Every Scene Real Wan 2.2 Video!)</option>
               <option value="focused_3_4m">Focused Episode (3-4 min)</option>
               <option value="deep_8_10m">Deep Episode / Compilation (8-10 min)</option>
               <option value="shorts_focused">Shorts Series Focus (45-60s)</option>
@@ -209,6 +210,7 @@
             <label class="block text-xs text-slate-400 mb-1">Default Episode Length / Pacing</label>
             <select id="mix-episode-format" class="w-full rounded-xl px-3 py-2 text-sm">
               <option value="auto_by_genre">Auto by Genre (3-4m Comedy • 8-10m Info)</option>
+              <option value="animated_short_100">🎬 100% AI-Animated Short (Every Scene Real Wan 2.2 Video!)</option>
               <option value="focused_3_4m">Focused Episode (3-4 min)</option>
               <option value="deep_8_10m">Deep Episode / Compilation (8-10 min)</option>
               <option value="shorts_focused">Shorts Series Focus (45-60s)</option>
@@ -426,8 +428,8 @@
             <input id="set-long-min" type="range" min="4" max="14" value="10" class="w-full" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">AI-Animated Realistic Clips via HF Wan 2.1 / Lip-Sync (<span id="lbl-broll-count">4</span> clips per video)</label>
-            <input id="set-broll-count" type="range" min="0" max="8" value="4" class="w-full" />
+            <label class="block text-xs text-slate-400 mb-1">Real AI-Animated Video Clips via HF Wan 2.2 / EchoMimic (<span id="lbl-broll-count">5</span> clips — Free=5/day • HF PRO=up to 24)</label>
+            <input id="set-broll-count" type="range" min="0" max="24" value="5" class="w-full" />
           </div>
         </div>
 
@@ -612,19 +614,19 @@
             </select>
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Realistic AI Video Motion Space (Free I2V)</label>
-            <input id="set-hf-video-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="multimodalart/wan2-1-fast" />
+            <label class="block text-xs text-slate-400 mb-1">Realistic AI Video Motion Space (Free Wan 2.2 I2V)</label>
+            <input id="set-hf-video-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="zerogpu-aoti/wan2-2-fp8da-aoti-faster" />
           </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-slate-800 pt-4">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Optional Free HF ZeroGPU Lip-Sync Space (when Realistic + Lip-Sync selected)</label>
-            <input id="set-hf-lipsync-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="vinthony/SadTalker" />
+            <label class="block text-xs text-slate-400 mb-1">Free HF ZeroGPU Audio Lip-Sync Space (when Realistic + Lip-Sync selected)</label>
+            <input id="set-hf-lipsync-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="fffiloni/EchoMimic" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">HF Space Timeout (seconds, auto-fallback to zero-jitter HD motion)</label>
-            <input id="set-hf-timeout" type="number" min="30" max="300" value="140" class="w-full rounded-xl px-3 py-2 text-sm" />
+            <label class="block text-xs text-slate-400 mb-1">HF Space Timeout (seconds, recommended 145s for Wan 2.2 / EchoMimic)</label>
+            <input id="set-hf-timeout" type="number" min="45" max="300" value="145" class="w-full rounded-xl px-3 py-2 text-sm" />
           </div>
         </div>
 

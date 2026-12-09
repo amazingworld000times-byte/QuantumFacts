@@ -84,13 +84,27 @@ SCIENCE_SPACE_WORDS = (
 
 
 class QuotaTracker:
-    """Tracks exhausted free quotas and already-used URLs within a single job."""
+    """Tracks exhausted free quotas, real animated clips produced, and already-used URLs within a single job."""
 
     def __init__(self) -> None:
         self.cf_exhausted = False
         self.horde_unavailable = False
         self.zerogpu_exhausted = False
         self.used_urls: set[str] = set()
+        self.animated_clips_count: int = 0
+        self.lipsync_clips_count: int = 0
+        self.animation_notes: list[str] = []
+
+
+# Serialize ALL Hugging Face ZeroGPU calls (1 at a time) so 4 concurrent tasks never collide on the same HF_TOKEN!
+_HF_ZEROGPU_LOCK: asyncio.Lock | None = None
+
+
+def _get_zerogpu_lock() -> asyncio.Lock:
+    global _HF_ZEROGPU_LOCK
+    if _HF_ZEROGPU_LOCK is None:
+        _HF_ZEROGPU_LOCK = asyncio.Lock()
+    return _HF_ZEROGPU_LOCK
 
 
 def _make_gradio_client(space_id: str, hf_token: str | None):
@@ -806,15 +820,16 @@ async def acquire_realistic_scene_image(
         except Exception as exc:
             logger.warning("Cloudflare realistic generator skipped: %s", exc)
 
-    # 2. Hugging Face Free FLUX.1-schnell Space
-    if image_provider in ("cloudflare_flux_realistic", "cloudflare_flux_comic", "hf_flux") and not tracker.zerogpu_exhausted and os.getenv("HF_TOKEN", "").strip():
+    # 2. Hugging Face Free FLUX.1-schnell Space — ONLY if user explicitly chose 'hf_flux'!
+    # NEVER burn free HF ZeroGPU quota on still photos when Cloudflare is primary — save 100% of ZeroGPU for Wan 2.2 / EchoMimic video animation!
+    if image_provider == "hf_flux" and not tracker.zerogpu_exhausted and os.getenv("HF_TOKEN", "").strip():
         try:
             with ThreadPoolExecutor(max_workers=1) as pool:
                 return pool.submit(_sync_generate_realistic_hf_flux, cinema_prompt, out_path, w, h).result(timeout=65)
         except Exception as exc:
             if "ZeroGPU" in str(exc) or "quota" in str(exc).lower():
                 tracker.zerogpu_exhausted = True
-            logger.debug("HF FLUX skipped: %s", exc)
+            logger.warning("HF FLUX skipped: %s", exc)
 
     # 3. Optional Pollinations FLUX
     poll_img = await generate_realistic_pollinations(cinema_prompt, out_path, w, h)
@@ -874,35 +889,77 @@ def _extract_video_path(result: Any) -> str | None:
     return None
 
 
+DEFAULT_WAN_VIDEO_SPACE = "zerogpu-aoti/wan2-2-fp8da-aoti-faster"
+FALLBACK_WAN_VIDEO_SPACE = "multimodalart/wan2-1-fast"
+DEFAULT_LIPSYNC_SPACE = "fffiloni/EchoMimic"
+
+
+def _is_zerogpu_quota_error(msg: str) -> bool:
+    low = (msg or "").lower()
+    return (
+        "exceeded your free zerogpu quota" in low
+        or "zerogpu quota" in low
+        or ("zerogpu" in low and "quota" in low)
+        or "subscribe to hugging face pro" in low
+    )
+
+
 def _sync_call_hf_realistic_i2v(
     space_id: str,
     image_path: Path,
     prompt: str,
     out_mp4: Path,
     orientation: str = "landscape",
+    talking_scene: bool = False,
 ) -> Path:
     from gradio_client import handle_file
 
     hf_token = os.getenv("HF_TOKEN", "").strip() or None
     cl = _make_gradio_client(space_id, hf_token)
-    vw, vh = (896, 512) if orientation == "landscape" else (512, 896)
-    res = cl.predict(
-        input_image=handle_file(str(image_path)),
-        prompt=(
-            "Realistic live-action cinematic motion, subtle natural human breathing, eye blink, "
-            "gentle ambient light and smooth cinema dolly camera movement, ultra sharp film look: "
-            f"{prompt[:200]}"
-        ),
-        height=vh,
-        width=vw,
-        negative_prompt="cartoon, anime, comic, jitter, shaky camera, flicker, distorted face, text, watermark, blurry",
-        duration_seconds=3.0,
-        guidance_scale=1.0,
-        steps=4,
-        seed=42,
-        randomize_seed=True,
-        api_name="/generate_video",
-    )
+    if talking_scene:
+        motion_prompt = (
+            "Live-action 35mm Tamil cinema motion: the person speaks expressively with natural mouth movement, "
+            "blinking eyes, subtle eyebrow raises, natural head nods and hand gestures, warm authentic film lighting: "
+            f"{prompt[:220]}"
+        )
+    else:
+        motion_prompt = (
+            "Realistic 35mm live-action cinematic motion: natural human movement, eye blinks, expressive facial motion, "
+            "living background atmosphere and smooth gentle cinema dolly camera glide: "
+            f"{prompt[:220]}"
+        )
+
+    low_sp = (space_id or "").lower()
+    if "wan2-2" in low_sp or "wan2.2" in low_sp:
+        # Verified live signature for zerogpu-aoti/wan2-2-fp8da-aoti-faster (Wan 2.2 14B FP8 Faster!)
+        res = cl.predict(
+            input_image=handle_file(str(image_path)),
+            prompt=motion_prompt,
+            steps=6,
+            negative_prompt="static, still picture, frozen face, cartoon, anime, jitter, flicker, distorted face, text, watermark, blurry",
+            duration_seconds=3.5,
+            guidance_scale=1.0,
+            guidance_scale_2=1.0,
+            seed=42,
+            randomize_seed=True,
+            api_name="/generate_video",
+        )
+    else:
+        # Verified signature for multimodalart/wan2-1-fast
+        vw, vh = (832, 480) if orientation == "landscape" else (480, 832)
+        res = cl.predict(
+            input_image=handle_file(str(image_path)),
+            prompt=motion_prompt,
+            height=vh,
+            width=vw,
+            negative_prompt="static, still picture, cartoon, anime, comic, jitter, shaky camera, flicker, distorted face, text, watermark, blurry",
+            duration_seconds=3.0,
+            guidance_scale=1.0,
+            steps=4,
+            seed=42,
+            randomize_seed=True,
+            api_name="/generate_video",
+        )
     found = _extract_video_path(res)
     if not found or not os.path.exists(found):
         raise RuntimeError(f"HF Realistic I2V '{space_id}' returned no video")
@@ -917,59 +974,117 @@ def maybe_animate_realistic_clip(
     out_mp4: Path,
     space_id: str,
     tracker: QuotaTracker,
-    timeout_sec: int = 120,
+    timeout_sec: int = 140,
     orientation: str = "landscape",
+    talking_scene: bool = False,
 ) -> Path | None:
     if tracker.zerogpu_exhausted or not image_path or not image_path.exists():
         return None
     if not os.getenv("HF_TOKEN", "").strip():
         return None
-    target_space = (space_id or "multimodalart/wan2-1-fast").strip()
-    if "wan2-1-fast" not in target_space.lower():
-        target_space = "multimodalart/wan2-1-fast"
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        fut = pool.submit(_sync_call_hf_realistic_i2v, target_space, image_path, prompt, out_mp4, orientation)
-        try:
-            res = fut.result(timeout=timeout_sec)
-            ok, reason = validate_real_video_local(res, min_width=480, min_dur=1.5)
-            if ok:
-                logger.info("Animated high-res realistic AI video clip (%s) via %s!", reason, target_space)
-                return res
-            res.unlink(missing_ok=True)
-        except FuturesTimeout:
-            logger.debug("Realistic I2V timed out after %ss — using zero-jitter cinema camera motion.", timeout_sec)
-        except Exception as exc:
-            err_s = str(exc)
-            if "ZeroGPU" in err_s or "quota" in err_s.lower():
-                tracker.zerogpu_exhausted = True
-            logger.debug("Realistic I2V skipped (%s) — using zero-jitter cinema camera motion.", err_s[:120])
+
+    primary_space = (space_id or DEFAULT_WAN_VIDEO_SPACE).strip()
+    spaces_to_try = list(dict.fromkeys([primary_space, DEFAULT_WAN_VIDEO_SPACE, FALLBACK_WAN_VIDEO_SPACE]))
+
+    for target_space in spaces_to_try:
+        if tracker.zerogpu_exhausted:
+            break
+        logger.info("Animating live-action AI video clip via %s (timeout=%ss)...", target_space, timeout_sec)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(
+                _sync_call_hf_realistic_i2v,
+                target_space,
+                image_path,
+                prompt,
+                out_mp4,
+                orientation,
+                talking_scene,
+            )
+            try:
+                res = fut.result(timeout=timeout_sec)
+                ok, reason = validate_real_video_local(res, min_width=400, min_dur=1.5)
+                if ok:
+                    tracker.animated_clips_count += 1
+                    msg = f"Animated real AI video clip #{tracker.animated_clips_count} ({reason}) via {target_space}!"
+                    logger.info(msg)
+                    tracker.animation_notes.append(msg)
+                    return res
+                res.unlink(missing_ok=True)
+                logger.warning("AI video clip from %s failed validation (%s)", target_space, reason)
+            except FuturesTimeout:
+                msg = f"AI video space {target_space} timed out after {timeout_sec}s"
+                logger.warning("%s — trying fallback.", msg)
+                tracker.animation_notes.append(msg)
+            except Exception as exc:
+                err_s = str(exc)
+                if _is_zerogpu_quota_error(err_s):
+                    tracker.zerogpu_exhausted = True
+                    msg = f"HF ZeroGPU daily free quota reached on {target_space} ({err_s[:120]})"
+                    logger.warning(msg)
+                    tracker.animation_notes.append(msg)
+                    return None
+                logger.warning("AI video space %s failed (%s) — trying next space.", target_space, err_s[:160])
     return None
 
 
 maybe_animate_comic_panel = maybe_animate_realistic_clip
 
 
+def _prepare_echomimic_wav(audio_path: Path, out_wav: Path, max_sec: float = 4.6) -> Path:
+    """Trim scene audio to a crisp 4.6s 16kHz mono WAV (110 frames @ 24fps >= EchoMimic's 100-frame min!)."""
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-i", str(audio_path),
+            "-t", f"{max_sec:.2f}",
+            "-ar", "16000", "-ac", "1",
+            str(out_wav),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return out_wav
+
+
 def _sync_call_hf_lipsync(space_id: str, image_path: Path, audio_path: Path, out_mp4: Path) -> Path:
     from gradio_client import handle_file
 
     hf_token = os.getenv("HF_TOKEN", "").strip() or None
-    cl = _make_gradio_client(space_id, hf_token)
-    res = cl.predict(
-        handle_file(str(image_path)),
-        handle_file(str(audio_path)),
-        "crop",
-        True,
-        True,
-        0,
-        256,
-        0,
-        api_name="/test",
-    )
-    found = _extract_video_path(res)
-    if not found or not os.path.exists(found):
-        raise RuntimeError(f"HF Lip-Sync '{space_id}' returned no video")
-    shutil.copy2(found, out_mp4)
-    return out_mp4
+    target_sp = (space_id or DEFAULT_LIPSYNC_SPACE).strip()
+    if "sadtalker" in target_sp.lower():
+        # vinthony/SadTalker is BUILD_ERROR on HF; auto-route to live EchoMimic!
+        target_sp = DEFAULT_LIPSYNC_SPACE
+
+    wav_clip = out_mp4.with_name(f"{out_mp4.stem}_em.wav")
+    try:
+        _prepare_echomimic_wav(audio_path, wav_clip, max_sec=4.6)
+        cl = _make_gradio_client(target_sp, hf_token)
+        # Verified live signature for fffiloni/EchoMimic (length >= 100!)
+        res = cl.predict(
+            uploaded_img=handle_file(str(image_path)),
+            uploaded_audio=handle_file(str(wav_clip)),
+            width=512,
+            height=512,
+            length=108,
+            seed=420,
+            facemask_dilation_ratio=0.1,
+            facecrop_dilation_ratio=0.5,
+            context_frames=12,
+            context_overlap=3,
+            cfg=2.5,
+            steps=18,
+            sample_rate=16000,
+            fps=24,
+            device="cuda",
+            api_name="/generate_video",
+        )
+        found = _extract_video_path(res)
+        if not found or not os.path.exists(found):
+            raise RuntimeError(f"HF Lip-Sync '{target_sp}' returned no video")
+        shutil.copy2(found, out_mp4)
+        return out_mp4
+    finally:
+        wav_clip.unlink(missing_ok=True)
 
 
 def maybe_animate_lipsync_clip(
@@ -979,29 +1094,41 @@ def maybe_animate_lipsync_clip(
     out_mp4: Path,
     space_id: str,
     tracker: QuotaTracker,
-    timeout_sec: int = 85,
+    timeout_sec: int = 140,
 ) -> Path | None:
-    """Optional free HF ZeroGPU lip-sync attempt (used ONLY when user picks 'realistic_lipsync' in UI)."""
+    """Live audio-driven lip-sync via free HF ZeroGPU EchoMimic (when visual_style == 'realistic_lipsync')."""
     if tracker.zerogpu_exhausted or not image_path or not image_path.exists() or not audio_path or not audio_path.exists():
         return None
-    if not os.getenv("HF_TOKEN", "").strip() or not (space_id or "").strip():
+    if not os.getenv("HF_TOKEN", "").strip():
         return None
+    target_sp = (space_id or DEFAULT_LIPSYNC_SPACE).strip()
+    if "sadtalker" in target_sp.lower():
+        target_sp = DEFAULT_LIPSYNC_SPACE
+    logger.info("Generating audio-driven lip-sync close-up via %s (timeout=%ss)...", target_sp, timeout_sec)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        fut = pool.submit(_sync_call_hf_lipsync, space_id.strip(), image_path, audio_path, out_mp4)
+        fut = pool.submit(_sync_call_hf_lipsync, target_sp, image_path, audio_path, out_mp4)
         try:
             res = fut.result(timeout=timeout_sec)
             ok, reason = validate_real_video_local(res, min_width=240, min_dur=1.2)
             if ok:
-                logger.info("Generated free HF ZeroGPU lip-sync close-up (%s) via %s!", reason, space_id)
+                tracker.lipsync_clips_count += 1
+                tracker.animated_clips_count += 1
+                msg = f"Generated real EchoMimic lip-sync clip #{tracker.lipsync_clips_count} ({reason}) via {target_sp}!"
+                logger.info(msg)
+                tracker.animation_notes.append(msg)
                 return res
             res.unlink(missing_ok=True)
         except FuturesTimeout:
-            logger.debug("HF lip-sync timed out after %ss — falling back cleanly to cinema motion.", timeout_sec)
+            logger.warning("HF lip-sync (%s) timed out after %ss — falling back to Wan 2.2 / cinema motion.", target_sp, timeout_sec)
         except Exception as exc:
             err_s = str(exc)
-            if "ZeroGPU" in err_s or "quota" in err_s.lower():
+            if _is_zerogpu_quota_error(err_s):
                 tracker.zerogpu_exhausted = True
-            logger.debug("HF lip-sync skipped (%s) — falling back cleanly to cinema motion.", err_s[:120])
+                msg = f"HF ZeroGPU daily quota reached during lip-sync ({err_s[:120]})"
+                logger.warning(msg)
+                tracker.animation_notes.append(msg)
+                return None
+            logger.warning("HF lip-sync (%s) skipped (%s) — falling back to Wan 2.2.", target_sp, err_s[:150])
     return None
 
 
@@ -1021,7 +1148,7 @@ async def acquire_realistic_visual_shot(
     scene_audio_path: Path | None = None,
 ) -> tuple[Path | None, bool, Path | None]:
     """
-    Acquire ONE high-resolution visual shot (real HD moving video, HF AI animated / optional lip-sync video,
+    Acquire ONE high-resolution visual shot (real HD moving video, sequential HF Wan 2.2 / EchoMimic AI video,
     or native high-res cinema still ready for zero-jitter subpixel camera glide).
     Returns: (asset_path, is_video, poster_still_path)
     """
@@ -1031,6 +1158,7 @@ async def acquire_realistic_visual_shot(
     visual_style = str(config.get("visual_style") or "realistic_cinema")
     content_mode = str(config.get("content_mode") or "pov_life_finance")
     genre = get_genre(content_mode)
+    is_talking = genre["pipeline_kind"] in ("comedy_skit", "story_drama")
     # Comedy skits & 3D Cinema need consistent cast visuals rather than random stock footage on character shots!
     allow_stock_here = enable_stock_vid and (visual_style != "stylized_3d_cinema") and (genre["pipeline_kind"] != "comedy_skit")
 
@@ -1041,7 +1169,7 @@ async def acquire_realistic_visual_shot(
             poster = extract_video_poster_still(real_vid, img_out)
             return real_vid, True, poster
 
-    # Option B: Generate high-res native cinema still (Cloudflare FLUX.2 / HF / AI Horde / Openverse HD)
+    # Option B: Generate high-res native cinema still (Cloudflare FLUX.2 / Pollinations / Openverse HD / AI Horde — NEVER burns ZeroGPU!)
     still = await acquire_realistic_scene_image(
         scene_prompt=prompt,
         character_bible=character_bible,
@@ -1055,55 +1183,47 @@ async def acquire_realistic_visual_shot(
         content_mode=content_mode,
     )
 
-    # Option C1: Optional free HF ZeroGPU Lip-Sync when user explicitly selected 'realistic_lipsync' in UI!
-    if (
-        visual_style == "realistic_lipsync"
-        and still
-        and still.exists()
-        and scene_audio_path
-        and scene_audio_path.exists()
-        and ai_video_budget[0] > 0
-        and not tracker.zerogpu_exhausted
-    ):
-        ls_space = str(config.get("hf_talking_head_space") or config.get("hf_lipsync_space") or "").strip()
-        if ls_space:
-            ai_video_budget[0] -= 1
-            ls_vid = await asyncio.to_thread(
-                maybe_animate_lipsync_clip,
-                image_path=still,
-                audio_path=scene_audio_path,
-                out_mp4=vid_out,
-                space_id=ls_space,
-                tracker=tracker,
-                timeout_sec=min(80, int(config.get("hf_space_timeout_sec", 80))),
-            )
-            if ls_vid and ls_vid.exists():
-                return ls_vid, True, still
-            if not tracker.zerogpu_exhausted:
-                ai_video_budget[0] += 1
+    # Option C: Sequential HF ZeroGPU Real AI Video Animation (EchoMimic Lip-Sync -> Wan 2.2 14B -> Wan 2.1!)
+    if still and still.exists() and ai_video_budget[0] > 0 and not tracker.zerogpu_exhausted:
+        hf_timeout = min(160, max(125, int(config.get("hf_space_timeout_sec", 140))))
+        async with _get_zerogpu_lock():
+            if ai_video_budget[0] > 0 and not tracker.zerogpu_exhausted:
+                # C1: Audio-driven EchoMimic Lip-Sync when user selected 'realistic_lipsync'
+                if visual_style == "realistic_lipsync" and scene_audio_path and scene_audio_path.exists():
+                    ls_space = str(config.get("hf_talking_head_space") or config.get("hf_lipsync_space") or DEFAULT_LIPSYNC_SPACE).strip()
+                    ai_video_budget[0] -= 1
+                    ls_vid = await asyncio.to_thread(
+                        maybe_animate_lipsync_clip,
+                        image_path=still,
+                        audio_path=scene_audio_path,
+                        out_mp4=vid_out,
+                        space_id=ls_space,
+                        tracker=tracker,
+                        timeout_sec=hf_timeout,
+                    )
+                    if ls_vid and ls_vid.exists():
+                        return ls_vid, True, still
+                    if not tracker.zerogpu_exhausted:
+                        ai_video_budget[0] += 1
 
-    # Option C2: Animate hero realistic stills into real live-action motion via free HF Wan 2.1 Fast (non-blocking)!
-    if (
-        still
-        and still.exists()
-        and ai_video_budget[0] > 0
-        and not tracker.zerogpu_exhausted
-    ):
-        ai_video_budget[0] -= 1
-        anim = await asyncio.to_thread(
-            maybe_animate_realistic_clip,
-            image_path=still,
-            prompt=prompt,
-            out_mp4=vid_out,
-            space_id=config.get("hf_video_space", "multimodalart/wan2-1-fast"),
-            tracker=tracker,
-            timeout_sec=min(75, int(config.get("hf_space_timeout_sec", 75))),
-            orientation=orientation,
-        )
-        if anim and anim.exists():
-            return anim, True, still
-        if not tracker.zerogpu_exhausted:
-            ai_video_budget[0] += 1
+                # C2: Wan 2.2 14B / Wan 2.1 Real Live-Action Motion Animation!
+                if ai_video_budget[0] > 0 and not tracker.zerogpu_exhausted:
+                    ai_video_budget[0] -= 1
+                    anim = await asyncio.to_thread(
+                        maybe_animate_realistic_clip,
+                        image_path=still,
+                        prompt=prompt,
+                        out_mp4=vid_out,
+                        space_id=config.get("hf_video_space", DEFAULT_WAN_VIDEO_SPACE),
+                        tracker=tracker,
+                        timeout_sec=hf_timeout,
+                        orientation=orientation,
+                        talking_scene=is_talking,
+                    )
+                    if anim and anim.exists():
+                        return anim, True, still
+                    if not tracker.zerogpu_exhausted:
+                        ai_video_budget[0] += 1
 
     return still, False, still
 

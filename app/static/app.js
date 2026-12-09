@@ -616,8 +616,8 @@ function renderSettingsForms() {
 
   setVal("set-long-min", s.target_long_minutes || 10);
   setText("lbl-long-min", s.target_long_minutes || 10);
-  setVal("set-broll-count", s.ai_broll_clip_count ?? 4);
-  setText("lbl-broll-count", s.ai_broll_clip_count ?? 4);
+  setVal("set-broll-count", s.ai_broll_clip_count ?? 5);
+  setText("lbl-broll-count", s.ai_broll_clip_count ?? 5);
 
   setVal("set-topic-niche", s.topic_niche || "");
   setVal("set-blocked-keywords", s.blocked_keywords || "");
@@ -670,9 +670,9 @@ function renderSettingsForms() {
   setVal("set-groq-model", s.groq_model || "qwen/qwen3.8-27b");
   setVal("set-tts-provider", s.tts_provider || "gemini_tts");
   setVal("set-image-provider", s.image_provider || "cloudflare_flux_realistic");
-  setVal("set-hf-video-space", s.hf_video_space || "multimodalart/wan2-1-fast");
-  setVal("set-hf-lipsync-space", s.hf_lipsync_space || "vinthony/SadTalker");
-  setVal("set-hf-timeout", s.hf_space_timeout_sec || 140);
+  setVal("set-hf-video-space", s.hf_video_space || "zerogpu-aoti/wan2-2-fp8da-aoti-faster");
+  setVal("set-hf-lipsync-space", s.hf_lipsync_space || "fffiloni/EchoMimic");
+  setVal("set-hf-timeout", s.hf_space_timeout_sec || 145);
 }
 
 function renderRssList(feeds) {

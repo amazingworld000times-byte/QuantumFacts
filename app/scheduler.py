@@ -122,11 +122,11 @@ def build_runtime_config(
         "groq_model": settings.get("groq_model", "qwen/qwen3.8-27b"),
         "tts_provider": settings.get("tts_provider", "gemini_tts"),
         "image_provider": settings.get("image_provider", "cloudflare_flux_realistic"),
-        "hf_talking_head_space": settings.get("hf_lipsync_space", "vinthony/SadTalker") if chosen_visual_style == "realistic_lipsync" else "",
+        "hf_talking_head_space": settings.get("hf_lipsync_space", "fffiloni/EchoMimic") if chosen_visual_style == "realistic_lipsync" else "",
         "hf_talking_head_api_name": "",
-        "hf_video_space": settings.get("hf_video_space", "multimodalart/wan2-1-fast"),
+        "hf_video_space": settings.get("hf_video_space", "zerogpu-aoti/wan2-2-fp8da-aoti-faster"),
         "hf_video_api_name": settings.get("hf_video_api_name", ""),
-        "hf_space_timeout_sec": int(settings.get("hf_space_timeout_sec", 140)),
+        "hf_space_timeout_sec": int(settings.get("hf_space_timeout_sec", 145)),
         "enable_stock_broll": bool(settings.get("enable_stock_broll", True)),
         "dry_run": bool(dry_run),
         "anchor": {
@@ -177,7 +177,9 @@ async def dispatch_render_job(
     effective_ep_fmt = get_effective_episode_format(chosen_genre, chosen_ep_fmt)
 
     chosen_mode = video_mode or settings.get("video_mode", "both")
-    if effective_ep_fmt == "shorts_focused" and video_mode is None:
+    if effective_ep_fmt == "animated_short_100":
+        chosen_mode = "short"
+    elif effective_ep_fmt == "shorts_focused" and video_mode is None:
         chosen_mode = "short"
 
     chosen_anchor_id = anchor_id or settings.get("selected_anchor_id", "arjun_normal_male")

@@ -43,8 +43,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "target_long_minutes": 10,
     "target_short_seconds": 55,
     "anchor_ratio_percent": 0,                      # ZERO anchor video/photo shown on screen! Voice only.
-    "ai_broll_clip_count": 4,                       # High-res animated AI clips via free HF Wan 2.1 Fast
-    "hf_lipsync_space": "vinthony/SadTalker",       # Used ONLY when visual_style == realistic_lipsync (graceful fallback)
+    "ai_broll_clip_count": 5,                       # Real live-action AI animated clips via free HF Wan 2.2 / EchoMimic (5 = Free 5m/day max; up to 24 with HF PRO!)
+    "hf_lipsync_space": "fffiloni/EchoMimic",       # Live HF ZeroGPU audio-driven lip-sync (used when visual_style == realistic_lipsync)
     "selected_anchor_id": "arjun_normal_male",      # Default: Natural Normal Male Tamil Storyteller!
     "topic_niche": "Relatable Tamil middle-class money, salary vs abroad/city comparison, real-life economics, career choices, and smart financial lessons told as emotional first-person POV stories",
     "blocked_keywords": "suicide,self-harm,explicit,gambling,crypto scam,medical advice,legal advice",
@@ -67,9 +67,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "image_provider": "cloudflare_flux_realistic",  # cloudflare_flux_realistic (Native 16:9 & 9:16 4K look) | ai_horde | hf_flux
     "hf_talking_head_space": "",                    # Unused (100% faceless, voice only!)
     "hf_talking_head_api_name": "",
-    "hf_video_space": "multimodalart/wan2-1-fast",
+    "hf_video_space": "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
     "hf_video_api_name": "",
-    "hf_space_timeout_sec": 140,
+    "hf_space_timeout_sec": 145,
     "enable_stock_broll": True,                     # Enable real HD Wikimedia/NASA/Pexels/Pixabay video clips per sentence!
 
     # GitHub Repo Config
@@ -236,6 +236,12 @@ LEGACY_SETTING_MIGRATIONS = {
         "TMElyralab/MuseTalk": "",
         "local_wav2lip_onnx": "",
         "fffiloni/LatentSync": "",
+    },
+    "hf_video_space": {
+        "multimodalart/wan2-1-fast": "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
+    },
+    "hf_lipsync_space": {
+        "vinthony/SadTalker": "fffiloni/EchoMimic",
     },
     "gemini_model": {
         "gemini-2.5-flash": "gemini-3.1-flash-lite",

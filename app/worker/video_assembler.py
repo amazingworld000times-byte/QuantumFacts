@@ -463,19 +463,53 @@ def render_animated_video_beat(
     fps: int = 30,
     overlay_png: Path | None = None,
 ) -> Path:
-    """Normalize any real HD stock clip or AI-animated realistic clip into a buttery 30fps High-Profile beat."""
+    """
+    Normalize any real HD stock clip or AI-animated Wan 2.2 / EchoMimic clip into a buttery 30fps High-Profile beat.
+    - If target duration <= 1.24x source duration: gentle forward cinema speed adjust (zero jump cuts!).
+    - If target duration > 1.24x source duration: seamless ping-pong forward/reverse blend (zero abrupt snap to frame 0!).
+    """
+    from app.worker.tts_engine import probe_media_duration
+
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     crop_expr = f"crop={width}:{height}:(in_w-out_w)/2:(in_h-out_h)/4"
+    try:
+        src_dur = probe_media_duration(video_path)
+    except Exception:
+        src_dur = duration
+
+    use_pingpong = (src_dur >= 1.4) and (duration > src_dur * 1.24)
+    if use_pingpong:
+        # Seamless forward + reverse cycle stretched softly to 1.15x so character motion flows naturally with zero frame-snap!
+        base_chain = (
+            f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"{crop_expr},fps={fps},setpts=1.15*(PTS-STARTPTS),split[fwd][rev_in];"
+            f"[rev_in]reverse,setpts=PTS-STARTPTS[rev];"
+            f"[fwd][rev]concat=n=2:v=1:a=0,loop=-1:size=900:start=0,trim=duration={duration:.3f},setpts=PTS-STARTPTS"
+        )
+        in_args = ["-i", str(video_path)]
+    elif src_dur >= 1.4 and duration > src_dur:
+        stretch = min(1.24, max(1.0, (duration + 0.05) / max(0.5, src_dur)))
+        base_chain = (
+            f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"{crop_expr},fps={fps},setpts={stretch:.3f}*(PTS-STARTPTS)"
+        )
+        in_args = ["-stream_loop", "-1", "-i", str(video_path)]
+    else:
+        base_chain = (
+            f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"{crop_expr},fps={fps},setpts=PTS-STARTPTS"
+        )
+        in_args = ["-stream_loop", "-1", "-i", str(video_path)]
+
     if overlay_png and overlay_png.exists():
         fc = (
-            f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"{crop_expr},fps={fps},setpts=PTS-STARTPTS,format=rgba[bg];"
+            f"{base_chain},format=rgba[bg];"
             f"[1:v]format=rgba,fade=t=in:st=0.14:d=0.38:alpha=1[ov];"
             f"[bg][ov]overlay=0:0,format=yuv420p[vout]"
         )
         cmd = [
             "ffmpeg", "-y",
-            "-stream_loop", "-1", "-i", str(video_path),
+            *in_args,
             "-loop", "1", "-t", f"{duration:.3f}", "-i", str(overlay_png),
             "-filter_complex", fc,
             "-map", "[vout]",
@@ -486,13 +520,10 @@ def render_animated_video_beat(
             str(out_mp4),
         ]
     else:
-        fc = (
-            f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"{crop_expr},fps={fps},setpts=PTS-STARTPTS,format=yuv420p[vout]"
-        )
+        fc = f"{base_chain},format=yuv420p[vout]"
         cmd = [
             "ffmpeg", "-y",
-            "-stream_loop", "-1", "-i", str(video_path),
+            *in_args,
             "-filter_complex", fc,
             "-map", "[vout]",
             "-c:v", "libx264", "-profile:v", "high", "-level", "4.2", "-preset", "veryfast", "-crf", "18", "-threads", "2",

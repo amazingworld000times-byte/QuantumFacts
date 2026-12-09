@@ -272,9 +272,10 @@ def _render_single_scene_clip_sync(
 
     beat_videos: list[tuple[Path, float]] = []
     skip_mg = bool(sc.get("skip_motion_beat") or not motion_beat)
+    prefer_full_video = bool(is_vid_1 and not is_vid_2 and skip_mg)
     if skip_mg:
-        # Pure Cinema Shot/Reverse-Shot mode (Tamil Court Comedy, Everyday/Family Comedy, Christmas Stories, Mystery Drama!)
-        if has_shot_3 and asset_2 and asset_3:
+        # Pure Cinema Shot/Reverse-Shot mode (Tamil Court Comedy, Everyday/Family Comedy, Christmas Stories, Mystery Drama, 100% Animated Short!)
+        if has_shot_3 and asset_2 and asset_3 and not prefer_full_video:
             d1 = round(total_scene_dur * 0.37 + BEAT_XFADE_SEC + 0.05, 3)
             d2 = round(total_scene_dur * 0.33 + BEAT_XFADE_SEC + 0.05, 3)
             d3 = round(total_scene_dur * 0.32 + 0.12, 3)
@@ -282,13 +283,14 @@ def _render_single_scene_clip_sync(
             b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 3 + 1, None)
             b3 = _render_visual_slot(asset_3, is_vid_3, work_dir / f"{prefix}_s{idx:02d}_b3.mp4", d3, idx * 3 + 2, None)
             beat_videos.extend([(b1, d1), (b2, d2), (b3, d3)])
-        elif has_shot_2 and asset_2:
+        elif has_shot_2 and asset_2 and not prefer_full_video:
             d1 = round(total_scene_dur * 0.56 + BEAT_XFADE_SEC + 0.06, 3)
             d2 = round(total_scene_dur * 0.46 + 0.12, 3)
             b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png)
             b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 2 + 1, None)
             beat_videos.extend([(b1, d1), (b2, d2)])
         else:
+            # Keep 100% continuous real moving Wan 2.2 / EchoMimic video across the scene (zero downgrade to static slide!)
             d1 = round(total_scene_dur + 0.12, 3)
             b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png)
             beat_videos.append((b1, d1))
@@ -380,6 +382,9 @@ async def _render_comic_sequence_with_qa(
     ai_video_budget: list[int],
     thumbnail_path: Path | None = None,
     reusable_comic_pool: list[Path] | None = None,
+    reusable_video_pool: list[tuple[Path, Path]] | None = None,
+    animated_videos_out: list[tuple[Path, Path]] | None = None,
+    pure_animated_mode: bool = False,
     qa_log: list[str] | None = None,
 ) -> tuple[Path | None, list[dict[str, Any]], list[Path]]:
     """
@@ -455,8 +460,12 @@ async def _render_comic_sequence_with_qa(
             seq_tag = f"{prefix}_{idx:02d}"
 
             reused_from_long = bool(not is_long_seq and reusable_comic_pool and len(reusable_comic_pool) >= 2)
-            # Shot 1: Hero realistic AI/Cinema frame (reuse verified Long-Form still on Short inside 'both' mode!)
-            if reused_from_long and reusable_comic_pool:
+            # Shot 1: Hero realistic AI-animated video / cinema frame (prefer reusing REAL animated MP4 clips from Long in 'both' mode!)
+            if not is_long_seq and reusable_video_pool and (idx - 1) < len(reusable_video_pool):
+                rv_mp4, rv_still = reusable_video_pool[idx - 1]
+                asset1, is_vid1, img1 = rv_mp4, True, rv_still
+                reused_from_long = True
+            elif reused_from_long and reusable_comic_pool:
                 img1 = reusable_comic_pool[((idx - 1) * 2) % len(reusable_comic_pool)]
                 asset1, is_vid1 = img1, False
             else:
@@ -492,12 +501,15 @@ async def _render_comic_sequence_with_qa(
             item["asset_1"] = asset1
             item["is_vid_1"] = is_vid1
             item["img_1"] = img1
+            if is_vid1 and asset1 and asset1.exists() and img1 and img1.exists() and animated_videos_out is not None:
+                animated_videos_out.append((asset1, img1))
 
-            # Shot 2: Second distinct realistic cut on BOTH Shorts (>= 4.4s) & Long-Form!
+            # Shot 2: Second distinct realistic cut (skipped when pure_animated_mode already has a real Wan 2.2 / EchoMimic video!)
             asset2: Path | None = None
             is_vid2 = False
             img2: Path | None = None
-            if (item["seg_dur"] + XFADE_SEC) >= 4.4:
+            skip_static_cut2 = bool(pure_animated_mode and is_vid1)
+            if (item["seg_dur"] + XFADE_SEC) >= 4.4 and not skip_static_cut2:
                 if reused_from_long and reusable_comic_pool:
                     img2 = reusable_comic_pool[((idx - 1) * 2 + 1) % len(reusable_comic_pool)]
                     asset2, is_vid2 = img2, False
@@ -852,14 +864,27 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             f"{len(short_scenes)} short scenes (0 missing glyphs, ZERO anchor images)."
         )
 
-        ai_video_budget = [int(config.get("ai_broll_clip_count", 4))]
+        effective_ep_fmt = str(config.get("effective_episode_format") or config.get("episode_format") or "auto_by_genre")
+        is_pure_animated_short = effective_ep_fmt == "animated_short_100"
+        if is_pure_animated_short:
+            # 100% AI-Animated Short: 5 tight scenes where EVERY scene is real moving Wan 2.2 / EchoMimic video (zero static slides!)
+            video_mode = "short"
+            if len(short_scenes) > 5:
+                picks = [0, 1, max(1, len(short_scenes) // 2), len(short_scenes) - 2, len(short_scenes) - 1]
+                short_scenes = [short_scenes[i] for i in dict.fromkeys(min(p, len(short_scenes) - 1) for p in picks)][:5]
+            for sc_item in short_scenes:
+                sc_item["skip_motion_beat"] = True
+                sc_item["motion_beat"] = None
+
+        ai_video_budget = [int(config.get("ai_broll_clip_count", 5))]
         all_comic_stills: list[Path] = []
+        long_animated_videos: list[tuple[Path, Path]] = []
         final_long_mp4: Path | None = None
         final_short_mp4: Path | None = None
 
         if video_mode in ("long", "both"):
             await report_status(job_id, {"status": "rendering_long_video", "logs": "\n".join(log_lines)}, local_db=local_db)
-            log("Step 3/6: Rendering 1920x1080 High-Profile 3-Act Realistic Animated POV video + AI Vision QA...")
+            log(f"Step 3/6: Rendering 1920x1080 Realistic Cinema video (AI video clip budget={ai_video_budget[0]}) + AI Vision QA...")
             qa_long: list[str] = []
             final_long_mp4, _, stills = await _render_comic_sequence_with_qa(
                 scenes=scenes,
@@ -873,20 +898,35 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 config=config,
                 tracker=tracker,
                 ai_video_budget=ai_video_budget,
+                animated_videos_out=long_animated_videos,
                 qa_log=qa_long,
             )
             all_comic_stills.extend(stills)
             for ql in qa_long:
                 log(f"  [QA Long] {ql}")
+            log(
+                f"  [AI Video Motion] Generated {len(long_animated_videos)} real AI-animated video clip(s) "
+                f"(total animated={tracker.animated_clips_count}, EchoMimic lip-sync={tracker.lipsync_clips_count})."
+            )
             if final_long_mp4 and final_long_mp4.exists():
                 log(f"Long-Form verified & rendered: {final_long_mp4.name} ({final_long_mp4.stat().st_size / (1024*1024):.2f} MB)")
 
         if video_mode in ("short", "both"):
             await report_status(job_id, {"status": "rendering_short_video", "logs": "\n".join(log_lines)}, local_db=local_db)
-            log("Step 4/6: Rendering 1080x1920 High-Profile Realistic Animated Short + AI Vision QA...")
             max_short_sec = min(58.0, float(config.get("target_short_seconds", 55)))
             qa_short: list[str] = []
-            short_ai_budget = [min(2, ai_video_budget[0])] if video_mode == "short" else [0]
+            if is_pure_animated_short:
+                short_ai_budget = [max(len(short_scenes), ai_video_budget[0])] if ai_video_budget[0] > 0 else [0]
+            elif video_mode == "short":
+                short_ai_budget = [ai_video_budget[0]]
+            else:
+                # In 'both' mode, reuse Long's real animated MP4 clips + spend any remaining ZeroGPU budget!
+                short_ai_budget = [max(0, ai_video_budget[0])]
+            log(
+                f"Step 4/6: Rendering 1080x1920 Realistic Animated Short "
+                f"(pure_animated={is_pure_animated_short}, budget={short_ai_budget[0]}, reused_videos={len(long_animated_videos)})..."
+            )
+            short_animated_videos: list[tuple[Path, Path]] = []
             final_short_mp4, _, stills_s = await _render_comic_sequence_with_qa(
                 scenes=short_scenes,
                 character_bible=character_bible,
@@ -900,11 +940,20 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 tracker=tracker,
                 ai_video_budget=short_ai_budget,
                 reusable_comic_pool=all_comic_stills if all_comic_stills else None,
+                reusable_video_pool=long_animated_videos if long_animated_videos else None,
+                animated_videos_out=short_animated_videos,
+                pure_animated_mode=is_pure_animated_short,
                 qa_log=qa_short,
             )
             all_comic_stills.extend(stills_s)
             for qs in qa_short:
                 log(f"  [QA Short] {qs}")
+            log(
+                f"  [AI Video Motion] Short used {len(short_animated_videos)} real moving video scene(s) "
+                f"(total AI animated={tracker.animated_clips_count}, EchoMimic lip-sync={tracker.lipsync_clips_count})."
+            )
+            for an in tracker.animation_notes[-6:]:
+                log(f"  [AI Video Detail] {an}")
             if final_short_mp4 and final_short_mp4.exists():
                 log(f"Short verified & rendered: {final_short_mp4.name} ({final_short_mp4.stat().st_size / (1024*1024):.2f} MB)")
 

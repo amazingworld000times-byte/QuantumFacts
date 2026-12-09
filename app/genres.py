@@ -33,6 +33,11 @@ EPISODE_FORMATS: dict[str, dict[str, Any]] = {
         "label": "Auto by Genre (3-4m Comedy/Drama • 8-10m Finance/Info)",
         "description": "Matches reference Court Comedy (~3.5 min) for skits/dramas, and full 8-10 min 3-Act breakdowns for finance, facts & history.",
     },
+    "animated_short_100": {
+        "id": "animated_short_100",
+        "label": "🎬 100% AI-Animated Short (Every Scene Real Wan 2.2 Video — Zero Slides!)",
+        "description": "4-5 tight scenes (~35-45s) where EVERY scene is real live-action moving video via free HF Wan 2.2 / EchoMimic (fits 100% free 5m/day ZeroGPU!).",
+    },
     "focused_3_4m": {
         "id": "focused_3_4m",
         "label": "Focused Episode (3-4 min Long + 50s Short)",
@@ -402,6 +407,6 @@ def is_multi_speaker_genre(genre_id: str | None) -> bool:
 
 def get_effective_episode_format(genre_id: str | None, episode_format: str | None) -> str:
     fmt = str(episode_format or "auto_by_genre").strip()
-    if fmt in ("focused_3_4m", "deep_8_10m", "shorts_focused"):
+    if fmt in ("animated_short_100", "focused_3_4m", "deep_8_10m", "shorts_focused"):
         return fmt
     return str(get_genre(genre_id).get("default_episode_mode", "deep_8_10m"))
