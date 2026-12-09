@@ -34,9 +34,11 @@ def build_free_gpu_notebook_dict(
     dashboard_url: str = "https://quantumfacts.ddnsfree.com",
     webhook_secret: str = "PASTE_DASHBOARD_WEBHOOK_SECRET_HERE",
     video_secret: str = "",
+    hf_token: str = "",
 ) -> dict[str, Any]:
     dash_clean = (dashboard_url or "https://quantumfacts.ddnsfree.com").strip().rstrip("/")
     vid_sec = (video_secret or webhook_secret or "").strip()
+    hf_tok = (hf_token or "").strip()
 
     cell0 = _md_cell([
         "# QuantumFacts Studio — 100% Free Zero-Card AI Live-Action Video Server",
@@ -55,6 +57,10 @@ def build_free_gpu_notebook_dict(
         "DASHBOARD_URL = " + json.dumps(dash_clean),
         "WEBHOOK_SECRET = " + json.dumps(webhook_secret),
         "VIDEO_SECRET = " + json.dumps(vid_sec),
+        "HF_TOKEN = " + json.dumps(hf_tok),
+        "if HF_TOKEN:",
+        "    os.environ['HF_TOKEN'] = HF_TOKEN",
+        "os.environ['HF_XET_HIGH_PERFORMANCE'] = '1'",
         "",
         "# Verify GPU is attached before installing",
         "gpu_chk = subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total', '--format=csv,noheader'], capture_output=True, text=True)",
@@ -64,9 +70,10 @@ def build_free_gpu_notebook_dict(
         "",
         "subprocess.run([",
         "    sys.executable, '-m', 'pip', 'install', '-q', '--upgrade',",
-        "    'diffusers>=0.35.0', 'transformers>=4.49.0', 'accelerate>=1.3.0',",
-        "    'sentencepiece', 'ftfy', 'imageio>=2.36.0', 'imageio-ffmpeg>=0.5.1',",
-        "    'fastapi', 'uvicorn', 'httpx', 'hf-transfer',",
+        "    'sentencepiece', 'ftfy',",
+        "    'diffusers>=0.35.0', 'transformers>=4.49.0,<5.0.0', 'accelerate>=1.3.0',",
+        "    'imageio>=2.36.0', 'imageio-ffmpeg>=0.5.1',",
+        "    'fastapi', 'uvicorn', 'httpx',",
         "], check=True)",
         "",
         "# Download official standalone cloudflared binary (zero signup, zero credit card!)",
@@ -83,7 +90,7 @@ def build_free_gpu_notebook_dict(
         "#@title 2. Load Live-Action Video Model onto Free GPU (~60s first run)",
         "import os, time, torch",
         "",
-        "os.environ['HF_HUB_ENABLE_HF_TRANSFER'] = '1'",
+        "os.environ['HF_XET_HIGH_PERFORMANCE'] = '1'",
         "GPU_NAME = torch.cuda.get_device_name(0)",
         "VRAM_GB = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)",
         "CC_MAJOR, CC_MINOR = torch.cuda.get_device_capability(0)",
@@ -281,12 +288,14 @@ def build_free_gpu_notebook_json(
     dashboard_url: str = "https://quantumfacts.ddnsfree.com",
     webhook_secret: str = "PASTE_DASHBOARD_WEBHOOK_SECRET_HERE",
     video_secret: str = "",
+    hf_token: str = "",
 ) -> str:
     return json.dumps(
         build_free_gpu_notebook_dict(
             dashboard_url=dashboard_url,
             webhook_secret=webhook_secret,
             video_secret=video_secret,
+            hf_token=hf_token,
         ),
         indent=2,
         ensure_ascii=False,

@@ -719,6 +719,7 @@ async def api_gpu_worker_notebook(_user: str = Depends(require_admin)):
         dashboard_url=env.PUBLIC_BASE_URL,
         webhook_secret=env.DASHBOARD_WEBHOOK_SECRET,
         video_secret=video_secret,
+        hf_token=env.HF_TOKEN,
     )
     return Response(
         content=nb_json.encode("utf-8"),
