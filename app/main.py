@@ -6,12 +6,15 @@ import logging
 import os
 import re
 import shutil
+import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from google_auth_oauthlib.flow import Flow
@@ -50,6 +53,7 @@ from app.database import (
 )
 from app.genres import EPISODE_FORMATS, GENRE_CATALOG, MIXER_MODES, VISUAL_STYLES
 from app.github_ops import get_git_status, pull_latest_from_github, sync_github_actions_secret
+from app.worker.colab_notebook import build_free_gpu_notebook_json
 from app.scheduler import (
     SCHEDULE_PRESETS,
     dispatch_render_job,
@@ -114,6 +118,7 @@ def _compute_asset_version() -> str:
 
 
 ASSET_VERSION = _compute_asset_version()
+GPU_WORKER_META: dict[str, Any] = {}
 
 
 def _disk_stats() -> dict[str, Any]:
@@ -133,6 +138,7 @@ def _env_key_presence() -> dict[str, bool]:
         "GEMINI_API_KEY": bool(env.GEMINI_API_KEY),
         "GROQ_API_KEY": bool(env.GROQ_API_KEY),
         "HF_TOKEN": bool(env.HF_TOKEN),
+        "MODAL_VIDEO_GPU": bool(env.MODAL_VIDEO_URL or get_all_settings().get("modal_video_url")),
         "CLOUDFLARE_AI": bool(env.CF_ACCOUNT_ID and env.CF_API_TOKEN),
         "PEXELS_API_KEY": bool(env.PEXELS_API_KEY),
         "PIXABAY_API_KEY": bool(env.PIXABAY_API_KEY),
@@ -253,6 +259,12 @@ async def api_overview(_user: str = Depends(require_admin)):
         "disk": _disk_stats(),
         "git": get_git_status(settings.get("github_branch")),
         "env_keys": _env_key_presence(),
+        "gpu_worker": {
+            "video_url": str(settings.get("modal_video_url") or env.MODAL_VIDEO_URL or ""),
+            "gpu_name": str(GPU_WORKER_META.get("gpu_name") or ""),
+            "model_id": str(GPU_WORKER_META.get("model_id") or ""),
+            "registered_at": str(GPU_WORKER_META.get("registered_at") or ""),
+        },
         "youtube": {
             "connected": bool(yt and yt_tok),
             "has_playlist_scope": token_has_playlist_scope(yt_tok),
@@ -632,3 +644,87 @@ async def webhook_job_status(request: Request, _ok: None = Depends(verify_webhoo
                 playlist_id=pl_id,
             )
     return {"ok": True, "job": updated}
+
+
+# ---------------------------------------------------------------------------
+# Zero-Card Free GPU Video Worker (Google Colab T4 / Kaggle / Modal Auto-Link)
+# ---------------------------------------------------------------------------
+
+@app.post("/api/gpu-worker/register")
+async def api_gpu_worker_register(request: Request, _ok: None = Depends(verify_webhook_secret)):
+    """Called automatically by the 1-click Colab/Kaggle GPU notebook when its Cloudflare tunnel opens."""
+    payload = await request.json()
+    video_url = str(payload.get("video_url") or "").strip()
+    if not video_url.startswith("https://"):
+        raise HTTPException(status_code=400, detail="video_url must start with https://")
+    gpu_name = str(payload.get("gpu_name") or "Free GPU").strip()[:80]
+    model_id = str(payload.get("model_id") or "LTX-Video-0.9.5").strip()[:100]
+    current = get_all_settings()
+    clip_cnt = max(10, int(current.get("ai_broll_clip_count") or 5))
+    update_settings({"modal_video_url": video_url, "ai_broll_clip_count": clip_cnt})
+    GPU_WORKER_META.clear()
+    GPU_WORKER_META.update(
+        {
+            "video_url": video_url,
+            "gpu_name": gpu_name,
+            "model_id": model_id,
+            "registered_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    logger.info("Registered Free GPU Video Worker: %s (%s / %s)", video_url, gpu_name, model_id)
+    return {"ok": True, "video_url": video_url, "gpu_name": gpu_name, "model_id": model_id, "ai_broll_clip_count": clip_cnt}
+
+
+@app.post("/api/gpu-worker/ping")
+async def api_gpu_worker_ping(_user: str = Depends(require_admin)):
+    """Live health ping against the currently configured Colab/Kaggle/Modal Free GPU video server."""
+    settings = get_all_settings()
+    video_url = str(settings.get("modal_video_url") or env.MODAL_VIDEO_URL or "").strip()
+    if not video_url:
+        return {"online": False, "error": "No GPU video endpoint URL set yet. Run the 1-Click Free GPU Notebook first."}
+    secret = (env.MODAL_VIDEO_SECRET or env.DASHBOARD_WEBHOOK_SECRET or "").strip()
+    t0 = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+            resp = await client.post(video_url, json={"health": True, "secret": secret})
+        ms = int((time.time() - t0) * 1000)
+        if resp.status_code == 200:
+            data = resp.json() if "json" in (resp.headers.get("content-type", "").lower()) else {}
+            if data.get("gpu") or data.get("model"):
+                GPU_WORKER_META.update(
+                    {
+                        "video_url": video_url,
+                        "gpu_name": str(data.get("gpu") or GPU_WORKER_META.get("gpu_name") or "Free GPU"),
+                        "model_id": str(data.get("model") or GPU_WORKER_META.get("model_id") or ""),
+                    }
+                )
+            return {
+                "online": True,
+                "latency_ms": ms,
+                "gpu": data.get("gpu", ""),
+                "model": data.get("model", ""),
+                "clips_served": data.get("clips_served", 0),
+                "video_url": video_url,
+            }
+        return {"online": False, "latency_ms": ms, "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+    except Exception as exc:
+        return {"online": False, "error": str(exc)[:180]}
+
+
+@app.get("/api/gpu-worker/notebook")
+async def api_gpu_worker_notebook(_user: str = Depends(require_admin)):
+    """Download a pre-wired 1-Click Google Colab / Kaggle Free GPU Video Server notebook (.ipynb)."""
+    video_secret = (env.MODAL_VIDEO_SECRET or env.DASHBOARD_WEBHOOK_SECRET or "").strip()
+    nb_json = build_free_gpu_notebook_json(
+        dashboard_url=env.PUBLIC_BASE_URL,
+        webhook_secret=env.DASHBOARD_WEBHOOK_SECRET,
+        video_secret=video_secret,
+    )
+    return Response(
+        content=nb_json.encode("utf-8"),
+        media_type="application/x-ipynb+json",
+        headers={
+            "Content-Disposition": 'attachment; filename="QuantumFacts_Free_GPU_Video_Server.ipynb"',
+            "Cache-Control": "no-store",
+        },
+    )

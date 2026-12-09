@@ -90,14 +90,16 @@ class QuotaTracker:
         self.cf_exhausted = False
         self.horde_unavailable = False
         self.zerogpu_exhausted = False
+        self.modal_unavailable = False
         self.used_urls: set[str] = set()
         self.animated_clips_count: int = 0
         self.lipsync_clips_count: int = 0
         self.animation_notes: list[str] = []
 
 
-# Serialize ALL Hugging Face ZeroGPU calls (1 at a time) so 4 concurrent tasks never collide on the same HF_TOKEN!
+# Serialize ALL Hugging Face ZeroGPU & Modal calls cleanly (1 warm container = zero double cold-starts!)
 _HF_ZEROGPU_LOCK: asyncio.Lock | None = None
+_MODAL_VIDEO_LOCK: asyncio.Lock | None = None
 
 
 def _get_zerogpu_lock() -> asyncio.Lock:
@@ -105,6 +107,13 @@ def _get_zerogpu_lock() -> asyncio.Lock:
     if _HF_ZEROGPU_LOCK is None:
         _HF_ZEROGPU_LOCK = asyncio.Lock()
     return _HF_ZEROGPU_LOCK
+
+
+def _get_modal_lock() -> asyncio.Lock:
+    global _MODAL_VIDEO_LOCK
+    if _MODAL_VIDEO_LOCK is None:
+        _MODAL_VIDEO_LOCK = asyncio.Lock()
+    return _MODAL_VIDEO_LOCK
 
 
 def _make_gradio_client(space_id: str, hf_token: str | None):
@@ -1132,6 +1141,80 @@ def maybe_animate_lipsync_clip(
     return None
 
 
+async def maybe_animate_modal_clip(
+    *,
+    image_path: Path | None,
+    prompt: str,
+    out_mp4: Path,
+    modal_url: str,
+    tracker: QuotaTracker,
+    orientation: str = "landscape",
+    talking_scene: bool = False,
+) -> Path | None:
+    """
+    Animate a realistic frame into 24fps live-action Wan 2.2 TI2V-5B video via user's FREE Modal ($30/mo) GPU endpoint!
+    First call warms the L40S container (~90-180s on very first run); subsequent scenes finish in ~25-35s each!
+    """
+    url = (modal_url or os.getenv("MODAL_VIDEO_URL", "")).strip()
+    if tracker.modal_unavailable or not url or not image_path or not image_path.exists():
+        return None
+    secret = (os.getenv("MODAL_VIDEO_SECRET", "") or os.getenv("DASHBOARD_WEBHOOK_SECRET", "")).strip()
+    if talking_scene:
+        motion_prompt = (
+            "Live-action 35mm Tamil cinema motion: the person speaks expressively with natural mouth movement, "
+            "blinking eyes, subtle eyebrow raises, natural head nods and hand gestures, warm authentic film lighting: "
+            f"{prompt[:240]}"
+        )
+    else:
+        motion_prompt = (
+            "Realistic 35mm live-action cinematic motion: natural human movement, eye blinks, expressive facial motion, "
+            "living atmosphere and smooth gentle cinema dolly glide: "
+            f"{prompt[:240]}"
+        )
+    img_b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
+    payload: dict[str, Any] = {
+        "image_b64": img_b64,
+        "prompt": motion_prompt,
+        "negative_prompt": "static, still picture, frozen face, cartoon, anime, blurry, jitter, flicker, distorted face, extra fingers, text, watermark, subtitles",
+        "orientation": orientation,
+        "num_frames": 73,
+        "num_inference_steps": 24,
+        "guidance_scale": 5.0,
+    }
+    if secret:
+        payload["secret"] = secret
+
+    logger.info("Animating live-action AI video clip via Remote Free GPU (%s)...", orientation)
+    try:
+        async with httpx.AsyncClient(timeout=360.0, follow_redirects=True) as client:
+            resp = await client.post(url, json=payload)
+        if resp.status_code == 200 and len(resp.content) > 25_000 and "video" in (resp.headers.get("content-type", "").lower()):
+            out_mp4.parent.mkdir(parents=True, exist_ok=True)
+            out_mp4.write_bytes(resp.content)
+            ok, reason = validate_real_video_local(out_mp4, min_width=320, min_dur=1.5)
+            if ok:
+                tracker.animated_clips_count += 1
+                gpu_tag = resp.headers.get("X-GPU-Engine") or "Remote Free GPU"
+                msg = f"Animated real live-action clip #{tracker.animated_clips_count} ({reason}) via {gpu_tag}!"
+                logger.info(msg)
+                tracker.animation_notes.append(msg)
+                return out_mp4
+            out_mp4.unlink(missing_ok=True)
+            logger.warning("Remote GPU video failed local validation (%s)", reason)
+            return None
+        err_preview = resp.text[:200] if resp.text else f"HTTP {resp.status_code}"
+        if resp.status_code in (401, 402, 403, 404):
+            tracker.modal_unavailable = True
+        msg = f"Remote GPU returned HTTP {resp.status_code}: {err_preview}"
+        logger.warning(msg)
+        tracker.animation_notes.append(msg)
+    except Exception as exc:
+        msg = f"Remote GPU call failed: {str(exc)[:180]}"
+        logger.warning(msg)
+        tracker.animation_notes.append(msg)
+    return None
+
+
 async def acquire_realistic_visual_shot(
     *,
     prompt: str,
@@ -1183,7 +1266,27 @@ async def acquire_realistic_visual_shot(
         content_mode=content_mode,
     )
 
-    # Option C: Sequential HF ZeroGPU Real AI Video Animation (EchoMimic Lip-Sync -> Wan 2.2 14B -> Wan 2.1!)
+    # Option C0: PRIMARY — Modal Free Serverless GPU ($30/mo free credits, Wan 2.2 TI2V-5B on L40S — zero 1-run/day wall!)
+    modal_url = str(config.get("modal_video_url") or os.getenv("MODAL_VIDEO_URL", "")).strip()
+    if still and still.exists() and modal_url and ai_video_budget[0] > 0 and not tracker.modal_unavailable:
+        async with _get_modal_lock():
+            if ai_video_budget[0] > 0 and not tracker.modal_unavailable:
+                ai_video_budget[0] -= 1
+                m_vid = await maybe_animate_modal_clip(
+                    image_path=still,
+                    prompt=prompt,
+                    out_mp4=vid_out,
+                    modal_url=modal_url,
+                    tracker=tracker,
+                    orientation=orientation,
+                    talking_scene=is_talking,
+                )
+                if m_vid and m_vid.exists():
+                    return m_vid, True, still
+                if not tracker.modal_unavailable:
+                    ai_video_budget[0] += 1
+
+    # Option C: BACKUP — Sequential HF ZeroGPU Real AI Video Animation (EchoMimic Lip-Sync -> Wan 2.2 14B -> Wan 2.1!)
     if still and still.exists() and ai_video_budget[0] > 0 and not tracker.zerogpu_exhausted:
         hf_timeout = min(160, max(125, int(config.get("hf_space_timeout_sec", 140))))
         async with _get_zerogpu_lock():

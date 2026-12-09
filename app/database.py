@@ -69,6 +69,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "hf_talking_head_api_name": "",
     "hf_video_space": "zerogpu-aoti/wan2-2-fp8da-aoti-faster",
     "hf_video_api_name": "",
+    "modal_video_url": env.MODAL_VIDEO_URL or "",
     "hf_space_timeout_sec": 145,
     "enable_stock_broll": True,                     # Enable real HD Wikimedia/NASA/Pexels/Pixabay video clips per sentence!
 

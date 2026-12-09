@@ -126,6 +126,7 @@ def build_runtime_config(
         "hf_talking_head_api_name": "",
         "hf_video_space": settings.get("hf_video_space", "zerogpu-aoti/wan2-2-fp8da-aoti-faster"),
         "hf_video_api_name": settings.get("hf_video_api_name", ""),
+        "modal_video_url": settings.get("modal_video_url") or env.MODAL_VIDEO_URL or "",
         "hf_space_timeout_sec": int(settings.get("hf_space_timeout_sec", 145)),
         "enable_stock_broll": bool(settings.get("enable_stock_broll", True)),
         "dry_run": bool(dry_run),

@@ -671,8 +671,22 @@ function renderSettingsForms() {
   setVal("set-tts-provider", s.tts_provider || "gemini_tts");
   setVal("set-image-provider", s.image_provider || "cloudflare_flux_realistic");
   setVal("set-hf-video-space", s.hf_video_space || "zerogpu-aoti/wan2-2-fp8da-aoti-faster");
+  setVal("set-modal-video-url", s.modal_video_url || "");
   setVal("set-hf-lipsync-space", s.hf_lipsync_space || "fffiloni/EchoMimic");
   setVal("set-hf-timeout", s.hf_space_timeout_sec || 145);
+
+  const gw = STATE.gpu_worker || {};
+  const gwEl = byId("gpu-worker-status");
+  if (gwEl) {
+    if (gw.video_url) {
+      const infoBits = [gw.gpu_name, gw.model_id].filter(Boolean).join(" • ");
+      gwEl.className = "text-xs mt-1 text-emerald-300 font-semibold";
+      gwEl.textContent = `🟢 GPU Video Endpoint Configured: ${gw.video_url}${infoBits ? ` (${infoBits})` : ""} — click 'Test Live GPU Ping' to verify it is awake.`;
+    } else {
+      gwEl.className = "text-xs mt-1 text-slate-300";
+      gwEl.textContent = "⚪ No GPU video server connected yet — download the 1-click notebook below to animate EVERY scene for $0 (no card needed)!";
+    }
+  }
 }
 
 function renderRssList(feeds) {
@@ -956,6 +970,38 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  on("btn-ping-gpu", "click", async () => {
+    const gwEl = byId("gpu-worker-status");
+    if (gwEl) {
+      gwEl.className = "text-xs mt-1 text-amber-300 font-semibold";
+      gwEl.textContent = "⏳ Pinging Free GPU Video Server...";
+    }
+    try {
+      const res = await api("/api/gpu-worker/ping", { method: "POST" });
+      if (res.online) {
+        const msg = `🟢 LIVE & READY (${res.latency_ms}ms) — ${res.gpu || "Free GPU"} • ${res.model || "Video AI"} • Clips animated: ${res.clips_served ?? 0}`;
+        if (gwEl) {
+          gwEl.className = "text-xs mt-1 text-emerald-400 font-bold";
+          gwEl.textContent = msg;
+        }
+        showToast("Free GPU Video Server is ONLINE and ready to animate!");
+      } else {
+        const msg = `🔴 GPU Server Offline (${res.error || "unreachable"}) — start Cell 3 in Google Colab / Kaggle to reconnect.`;
+        if (gwEl) {
+          gwEl.className = "text-xs mt-1 text-amber-300 font-semibold";
+          gwEl.textContent = msg;
+        }
+        showToast("GPU Video Server is offline — run the Colab/Kaggle notebook to reconnect.", false);
+      }
+    } catch (err) {
+      if (gwEl) {
+        gwEl.className = "text-xs mt-1 text-red-400";
+        gwEl.textContent = `Ping failed: ${err.message}`;
+      }
+      showToast(err.message, false);
+    }
+  });
+
   on("btn-save-providers", "click", async () => {
     try {
       await api("/api/settings", {
@@ -971,6 +1017,7 @@ document.addEventListener("DOMContentLoaded", () => {
           tts_provider: byId("set-tts-provider")?.value,
           image_provider: byId("set-image-provider")?.value,
           hf_video_space: (byId("set-hf-video-space")?.value || "").trim(),
+          modal_video_url: (byId("set-modal-video-url")?.value || "").trim(),
           hf_lipsync_space: (byId("set-hf-lipsync-space")?.value || "").trim(),
           hf_space_timeout_sec: Number(byId("set-hf-timeout")?.value || 140),
         }),

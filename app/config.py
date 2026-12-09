@@ -39,6 +39,8 @@ class EnvConfig:
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
     HF_TOKEN: str = os.getenv("HF_TOKEN", "")
+    MODAL_VIDEO_URL: str = os.getenv("MODAL_VIDEO_URL", "")
+    MODAL_VIDEO_SECRET: str = os.getenv("MODAL_VIDEO_SECRET", "")
     CF_ACCOUNT_ID: str = os.getenv("CF_ACCOUNT_ID", "")
     CF_API_TOKEN: str = os.getenv("CF_API_TOKEN", "")
     PEXELS_API_KEY: str = os.getenv("PEXELS_API_KEY", "")

@@ -619,14 +619,39 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-slate-800 pt-4">
-          <div>
-            <label class="block text-xs text-slate-400 mb-1">Free HF ZeroGPU Audio Lip-Sync Space (when Realistic + Lip-Sync selected)</label>
-            <input id="set-hf-lipsync-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="fffiloni/EchoMimic" />
+        <!-- 100% Free Zero-Card GPU Video Server Card (Google Colab / Kaggle / Modal) -->
+        <div class="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-white">🎬 100% Free Zero-Card AI Live-Action GPU Server (Colab / Kaggle / Modal)</h3>
+              <p id="gpu-worker-status" class="text-xs text-slate-300 mt-1">No GPU video server connected yet — download the 1-click notebook below to animate EVERY scene for $0 (no card needed)!</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <a href="/api/gpu-worker/notebook" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950">📥 Download 1-Click Free GPU Notebook (.ipynb)</a>
+              <button id="btn-ping-gpu" type="button" class="px-4 py-2 rounded-xl border border-emerald-500/50 hover:bg-emerald-900/40 text-xs font-semibold text-emerald-200">⚡ Test Live GPU Ping</button>
+            </div>
           </div>
-          <div>
-            <label class="block text-xs text-slate-400 mb-1">HF Space Timeout (seconds, recommended 145s for Wan 2.2 / EchoMimic)</label>
-            <input id="set-hf-timeout" type="number" min="45" max="300" value="145" class="w-full rounded-xl px-3 py-2 text-sm" />
+
+          <div class="text-xs text-slate-300 leading-relaxed bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-1">
+            <div><strong class="text-emerald-300">Zero Credit Card Setup (takes ~2 mins):</strong></div>
+            <div>1. Click <strong>Download 1-Click Free GPU Notebook</strong> above (already pre-wired to this dashboard — zero editing needed!).</div>
+            <div>2. Open <a href="https://colab.research.google.com" target="_blank" class="text-amber-300 underline font-semibold">Google Colab (Free T4 GPU)</a> or <a href="https://www.kaggle.com/code" target="_blank" class="text-amber-300 underline font-semibold">Kaggle (30 Free GPU hrs/wk)</a> → Upload the notebook → select <strong>T4 GPU</strong> → click <strong>Run All</strong>.</div>
+            <div>3. In ~90 seconds it opens a free Cloudflare tunnel and <strong>auto-connects here</strong> — then click <strong>Generate Now</strong> on Christmas Stories or Court Comedy for 100% real moving live-action scenes!</div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">🚀 Active Free GPU Video URL (Auto-filled by Colab/Kaggle or Modal)</label>
+              <input id="set-modal-video-url" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="https://...trycloudflare.com/animate" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Backup HF ZeroGPU Audio Lip-Sync Space</label>
+              <input id="set-hf-lipsync-space" type="text" class="w-full rounded-xl px-3 py-2 text-sm font-mono" placeholder="fffiloni/EchoMimic" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">HF Space Timeout (seconds)</label>
+              <input id="set-hf-timeout" type="number" min="45" max="300" value="145" class="w-full rounded-xl px-3 py-2 text-sm" />
+            </div>
           </div>
         </div>
 

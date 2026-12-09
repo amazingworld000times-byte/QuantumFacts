@@ -47,8 +47,10 @@ from app.worker.video_assembler import (
 )
 from app.worker.visual_engine import (
     QuotaTracker,
+    _get_modal_lock,
     acquire_realistic_scene_image,
     acquire_realistic_visual_shot,
+    maybe_animate_modal_clip,
 )
 from app.worker.youtube_uploader import load_youtube_credentials, upload_video_to_youtube
 
@@ -504,11 +506,12 @@ async def _render_comic_sequence_with_qa(
             if is_vid1 and asset1 and asset1.exists() and img1 and img1.exists() and animated_videos_out is not None:
                 animated_videos_out.append((asset1, img1))
 
-            # Shot 2: Second distinct realistic cut (skipped when pure_animated_mode already has a real Wan 2.2 / EchoMimic video!)
+            # Shot 2: Second distinct realistic cut (skipped when cinema/pure-animated scene already has a real Wan 2.2 / EchoMimic video!)
             asset2: Path | None = None
             is_vid2 = False
             img2: Path | None = None
-            skip_static_cut2 = bool(pure_animated_mode and is_vid1)
+            skip_mg_item = bool(sc.get("skip_motion_beat") or not sc.get("motion_beat"))
+            skip_static_cut2 = bool((pure_animated_mode or skip_mg_item) and is_vid1)
             if (item["seg_dur"] + XFADE_SEC) >= 4.4 and not skip_static_cut2:
                 if reused_from_long and reusable_comic_pool:
                     img2 = reusable_comic_pool[((idx - 1) * 2 + 1) % len(reusable_comic_pool)]
@@ -542,7 +545,7 @@ async def _render_comic_sequence_with_qa(
             asset3: Path | None = None
             is_vid3 = False
             img3: Path | None = None
-            if is_long_seq and (item["seg_dur"] + XFADE_SEC) >= 13.0:
+            if is_long_seq and (item["seg_dur"] + XFADE_SEC) >= 13.0 and not skip_static_cut2:
                 asset3, is_vid3, img3 = await acquire_realistic_visual_shot(
                     prompt=p3_prompt,
                     stock_query=sq1,
@@ -597,9 +600,25 @@ async def _render_comic_sequence_with_qa(
                         content_mode=config.get("content_mode", "pov_life_finance"),
                     )
                     if new_img and new_img.exists():
+                        was_vid = bool(meta["scene"].get(meta["vid_slot"]))
                         meta["scene"][meta["img_slot"]] = new_img
                         meta["scene"][meta["asset_slot"]] = new_img
                         meta["scene"][meta["vid_slot"]] = False
+                        modal_u = str(config.get("modal_video_url") or os.getenv("MODAL_VIDEO_URL", "")).strip()
+                        if was_vid and modal_u and not tracker.modal_unavailable:
+                            async with _get_modal_lock():
+                                re_mp4 = await maybe_animate_modal_clip(
+                                    image_path=new_img,
+                                    prompt=improved_prompt,
+                                    out_mp4=work_dir / f"shot_redo_{prefix}_{pid}.mp4",
+                                    modal_url=modal_u,
+                                    tracker=tracker,
+                                    orientation=orientation,
+                                    talking_scene=get_genre(config.get("content_mode", "pov_life_finance"))["pipeline_kind"] in ("comedy_skit", "story_drama"),
+                                )
+                            if re_mp4 and re_mp4.exists():
+                                meta["scene"][meta["asset_slot"]] = re_mp4
+                                meta["scene"][meta["vid_slot"]] = True
                         note(f"Frame {pid} redone cleanly ({verdicts[pid].get('defect', '')[:60]}).")
 
             await asyncio.gather(*(_redo_one(pid) for pid in bad_ids))
