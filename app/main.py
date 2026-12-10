@@ -138,6 +138,7 @@ def _env_key_presence() -> dict[str, bool]:
         "GEMINI_API_KEY": bool(env.GEMINI_API_KEY),
         "GROQ_API_KEY": bool(env.GROQ_API_KEY),
         "HF_TOKEN": bool(env.HF_TOKEN),
+        "LIGHTNING_L4_GPU": bool(env.LIGHTNING_API_KEY or env.LIGHTNING_LOGIN_JSON or (Path.home() / ".lightning" / "login.json").exists()),
         "MODAL_VIDEO_GPU": bool(env.MODAL_VIDEO_URL or get_all_settings().get("modal_video_url")),
         "CLOUDFLARE_AI": bool(env.CF_ACCOUNT_ID and env.CF_API_TOKEN),
         "PEXELS_API_KEY": bool(env.PEXELS_API_KEY),

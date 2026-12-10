@@ -64,6 +64,11 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          LIGHTNING_API_KEY: ${{ secrets.LIGHTNING_API_KEY }}
+          LIGHTNING_LOGIN_JSON: ${{ secrets.LIGHTNING_LOGIN_JSON }}
+          LIGHTNING_ORG: ${{ secrets.LIGHTNING_ORG }}
+          LIGHTNING_TEAMSPACE: ${{ secrets.LIGHTNING_TEAMSPACE }}
+          LIGHTNING_STUDIO: ${{ secrets.LIGHTNING_STUDIO }}
           MODAL_VIDEO_URL: ${{ secrets.MODAL_VIDEO_URL }}
           MODAL_VIDEO_SECRET: ${{ secrets.MODAL_VIDEO_SECRET }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}

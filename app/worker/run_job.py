@@ -45,6 +45,10 @@ from app.worker.video_assembler import (
     render_animated_video_beat,
     render_realistic_motion_beat,
 )
+from app.worker.lightning_gpu import (
+    animate_scenes_batch_lightning,
+    is_lightning_gpu_configured,
+)
 from app.worker.visual_engine import (
     QuotaTracker,
     _get_modal_lock,
@@ -371,6 +375,7 @@ async def _render_single_scene_clip(**kwargs: Any) -> tuple[Path, float]:
 
 async def _render_comic_sequence_with_qa(
     *,
+    job_id: str = "job_local",
     scenes: list[dict[str, Any]],
     character_bible: str,
     prefix: str,
@@ -450,6 +455,9 @@ async def _render_comic_sequence_with_qa(
     panel_meta: dict[int, dict[str, Any]] = {}
     acq_sem = asyncio.Semaphore(4)
 
+    use_lightning_batch = bool(is_lightning_gpu_configured() and ai_video_budget[0] > 0)
+    per_shot_budget = [0] if use_lightning_batch else ai_video_budget
+
     async def _acquire_for_item(item: dict[str, Any]) -> None:
         async with acq_sem:
             idx = item["idx"]
@@ -480,7 +488,7 @@ async def _render_comic_sequence_with_qa(
                     story_fallback_images=story.image_urls,
                     config=config,
                     tracker=tracker,
-                    ai_video_budget=ai_video_budget,
+                    ai_video_budget=per_shot_budget,
                     orientation=orientation,
                     prefer_real_stock_video=False,
                     scene_audio_path=item["audio"],
@@ -624,6 +632,22 @@ async def _render_comic_sequence_with_qa(
             await asyncio.gather(*(_redo_one(pid) for pid in bad_ids))
         else:
             note(f"AI Visual Vision Audit PASSED all {len(panel_audit_list)} realistic frames cleanly!")
+
+    # Step C2: 24/7 Unattended Lightning AI L4 Batch Animation (Wan 2.2 TI2V-5B, runs AFTER Vision QA so ZERO bad frames get animated!)
+    if use_lightning_batch and ai_video_budget[0] > 0:
+        lg_count = await animate_scenes_batch_lightning(
+            job_id=job_id,
+            prefix=prefix,
+            active_items=active_items,
+            work_dir=work_dir,
+            config=config,
+            tracker=tracker,
+            ai_video_budget=ai_video_budget,
+            orientation=orientation,
+            animated_videos_out=animated_videos_out,
+        )
+        if lg_count > 0:
+            note(f"Lightning L4 24/7 GPU animated {lg_count} real Wan 2.2 live-action video clip(s) cleanly!")
 
     # Build verified stills pool ONLY AFTER Step C auto-redo so thumbnails NEVER receive a rejected pre-redo image!
     all_visual_stills: list[Path] = []
@@ -906,6 +930,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             log(f"Step 3/6: Rendering 1920x1080 Realistic Cinema video (AI video clip budget={ai_video_budget[0]}) + AI Vision QA...")
             qa_long: list[str] = []
             final_long_mp4, _, stills = await _render_comic_sequence_with_qa(
+                job_id=job_id,
                 scenes=scenes,
                 character_bible=character_bible,
                 prefix="long",
@@ -947,6 +972,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             )
             short_animated_videos: list[tuple[Path, Path]] = []
             final_short_mp4, _, stills_s = await _render_comic_sequence_with_qa(
+                job_id=job_id,
                 scenes=short_scenes,
                 character_bible=character_bible,
                 prefix="short",
