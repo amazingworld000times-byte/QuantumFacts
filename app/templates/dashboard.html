@@ -370,6 +370,48 @@
 
         <div id="schedule-quota-banner" class="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5 text-xs text-slate-300"></div>
 
+        <!-- Scheduled Multi-Genre AI Video Pipeline Card (Matches Tab 1 Launch Controls!) -->
+        <div class="rounded-2xl border border-amber-500/30 bg-amber-950/15 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-bold text-amber-300">🎬 Scheduled Realistic Multi-Genre Video Pipeline (All Genres)</h3>
+              <p class="text-xs text-slate-300 mt-0.5">Choose how every scheduled run generates videos across your enabled genres — including 100% real moving Wan 2.2 AI-animated scenes on Lightning L4 GPU.</p>
+            </div>
+            <button id="btn-enable-all-100-animated" type="button" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 shadow">
+              ⚡ 1-Click: 100% AI-Animated for ALL 10 Genres
+            </button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Scheduled Genre Rotation (Auto-Mixer)</label>
+              <select id="set-mixer-mode" class="w-full rounded-xl px-3 py-2 text-sm">
+                <option value="round_robin">Auto-Mixer: Round-Robin (All Enabled Genres)</option>
+                <option value="weighted_mix">Auto-Mixer: Weighted Priority Mix</option>
+                <option value="random_mix">Auto-Mixer: Smart No-Repeat Shuffle</option>
+                <option value="single">Single Fixed Genre (uses dropdown below)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Scheduled Visual Style (All Genres)</label>
+              <select id="set-visual-style" class="w-full rounded-xl px-3 py-2 text-sm">
+                <option value="realistic_cinema">Realistic Tamil Cinema (Live-Action 4K + AI Motion)</option>
+                <option value="realistic_lipsync">Realistic Cinema + Free HF ZeroGPU Lip-Sync</option>
+                <option value="stylized_3d_cinema">Consistent 3D Cinema Animation</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Scheduled Episode Length / 100% AI-Animated Mode</label>
+              <select id="set-episode-format" class="w-full rounded-xl px-3 py-2 text-sm">
+                <option value="animated_short_100">🎬 100% AI-Animated Short (Every Scene Real Wan 2.2 Video!)</option>
+                <option value="auto_by_genre">Auto by Genre (3-4m Comedy • 8-10m Info)</option>
+                <option value="focused_3_4m">Focused Episode (3-4 min — All Animated with 10+ clips)</option>
+                <option value="deep_8_10m">Deep Episode / Compilation (8-10 min)</option>
+                <option value="shorts_focused">Shorts Series Focus (45-60s)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Timezone</label>
@@ -428,7 +470,7 @@
             <input id="set-long-min" type="range" min="4" max="14" value="10" class="w-full" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Real AI-Animated Video Clips via HF Wan 2.2 / EchoMimic (<span id="lbl-broll-count">5</span> clips — Free=5/day • HF PRO=up to 24)</label>
+            <label class="block text-xs text-slate-400 mb-1">Real AI-Animated Video Clips via Lightning L4 Wan 2.2 / Colab / HF (<span id="lbl-broll-count">10</span> clips — 5+ = 100% Animated Short • 10+ = Full Episode)</label>
             <input id="set-broll-count" type="range" min="0" max="24" value="5" class="w-full" />
           </div>
         </div>

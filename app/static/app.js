@@ -575,7 +575,8 @@ function updateScheduleQuotaBanner() {
   const box = byId("schedule-quota-banner");
   if (!box) return;
   const preset = byId("set-schedule-preset")?.value || "every_2_days";
-  const mode = byId("set-video-mode")?.value || "both";
+  const epFmt = byId("set-episode-format")?.value || "auto_by_genre";
+  const mode = epFmt === "animated_short_100" ? "short" : (byId("set-video-mode")?.value || "both");
   const runsDay = SCHEDULE_RUNS_PER_DAY[preset];
   if (!runsDay) {
     box.className = "rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5 text-xs text-slate-300";
@@ -607,6 +608,9 @@ function renderSettingsForms() {
   setVal("set-schedule-cron", s.schedule_cron || "0 18 */2 * *");
   setVal("set-schedule-tz", s.schedule_timezone || "Asia/Kolkata");
   setVal("set-video-mode", s.video_mode || "both");
+  setVal("set-mixer-mode", s.mixer_mode || "round_robin");
+  setVal("set-visual-style", s.visual_style || "realistic_cinema");
+  setVal("set-episode-format", s.episode_format || "auto_by_genre");
   updateScheduleQuotaBanner();
   setVal("set-content-mode", s.content_mode || "pov_life_finance");
   setVal("set-caption-style", s.caption_style || "tanglish_karaoke");
@@ -909,6 +913,26 @@ document.addEventListener("DOMContentLoaded", () => {
     updateScheduleQuotaBanner();
   });
   on("set-video-mode", "change", updateScheduleQuotaBanner);
+  on("set-episode-format", "change", updateScheduleQuotaBanner);
+
+  on("btn-enable-all-100-animated", "click", async () => {
+    try {
+      await api("/api/series/preset", { method: "POST", body: JSON.stringify({ preset: "enable_all" }) });
+      await api("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          mixer_mode: "round_robin",
+          visual_style: "realistic_cinema",
+          episode_format: "animated_short_100",
+          ai_broll_clip_count: 10,
+        }),
+      });
+      showToast("Enabled 🎬 100% AI-Animated Wan 2.2 Mode across ALL 10 Genres!");
+      await loadOverview();
+    } catch (err) {
+      showToast(err.message, false);
+    }
+  });
 
   on("btn-save-schedule", "click", async () => {
     try {
@@ -920,6 +944,9 @@ document.addEventListener("DOMContentLoaded", () => {
           schedule_cron: (byId("set-schedule-cron")?.value || "").trim(),
           schedule_timezone: (byId("set-schedule-tz")?.value || "Asia/Kolkata").trim(),
           video_mode: byId("set-video-mode")?.value,
+          mixer_mode: byId("set-mixer-mode")?.value,
+          visual_style: byId("set-visual-style")?.value,
+          episode_format: byId("set-episode-format")?.value,
           content_mode: byId("set-content-mode")?.value,
           caption_style: byId("set-caption-style")?.value,
           voice_modulation_style: byId("set-voice-modulation")?.value,
