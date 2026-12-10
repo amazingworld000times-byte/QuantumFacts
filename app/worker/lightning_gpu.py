@@ -157,19 +157,35 @@ def _sync_run_lightning_batch(
             env=env_map,
         )
 
-        # Wait cleanly until Lightning Job finishes (max 35 min for up to 12 Wan 2.2 clips + download)
+        # Brief settle pause + resilient polling (handles Lightning eventual-consistency 'does not exist' right after launch!)
+        time.sleep(10)
         last_status = ""
+        consec_err = 0
+        final_st = "Unknown"
+        cost = 0.0
         while time.time() - t0 < 2100:
-            st = str(job.status)
+            try:
+                st = str(job.status)
+                try:
+                    cost = float(job.total_cost or 0.0)
+                except Exception:
+                    pass
+                consec_err = 0
+            except Exception as poll_exc:
+                consec_err += 1
+                logger.warning("Lightning Job '%s' transient poll error (%d/8): %s", job_name, consec_err, str(poll_exc)[:160])
+                if consec_err >= 8:
+                    raise
+                time.sleep(10)
+                continue
+            final_st = st
             if st != last_status:
-                logger.info("Lightning Job '%s' status=%s (elapsed=%.0fs, cost=$%.4f)", job_name, st, time.time() - t0, float(job.total_cost or 0.0))
+                logger.info("Lightning Job '%s' status=%s (elapsed=%.0fs, cost=$%.4f)", job_name, st, time.time() - t0, cost)
                 last_status = st
             if st in ("Completed", "Failed", "Stopped"):
                 break
-            time.sleep(8)
+            time.sleep(10)
 
-        final_st = str(job.status)
-        cost = float(job.total_cost or 0.0)
         logger.info("Lightning Job '%s' finished: status=%s elapsed=%.1fs cost=$%.4f", job_name, final_st, time.time() - t0, cost)
         if final_st != "Completed":
             tail = ""
