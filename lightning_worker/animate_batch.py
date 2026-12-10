@@ -66,6 +66,7 @@ def ensure_wan_deps(need_lightning_sdk: bool = False) -> None:
         import accelerate  # noqa: F401
         import sentencepiece  # noqa: F401
         import imageio_ffmpeg  # noqa: F401
+        import cv2  # noqa: F401
         from diffusers import WanImageToVideoPipeline  # noqa: F401
     except Exception:
         need_wan = True
@@ -88,6 +89,7 @@ def ensure_wan_deps(need_lightning_sdk: bool = False) -> None:
             "ftfy",
             "imageio>=2.36.0",
             "imageio-ffmpeg>=0.5.1",
+            "opencv-python-headless",
         ])
     if need_sdk:
         pkgs.append("lightning-sdk>=2026.1.0")
@@ -423,8 +425,124 @@ def run_batch(
         return
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    stage0_dir = Path("/tmp/qf_stage0")
+    stage0_dir.mkdir(parents=True, exist_ok=True)
     stage1_dir = Path("/tmp/qf_stage1")
     stage1_dir.mkdir(parents=True, exist_ok=True)
+
+    # =========================================================================
+    # STAGE 0: On-GPU Photorealistic Tamil Cinema Portraits (RealVisXL V5.0 Lightning!)
+    # Eliminates Cloudflare 10k neuron exhaustion & random StockSnap fallback FOREVER!
+    # =========================================================================
+    def _has_clear_front_face(pil_image: "Image.Image") -> bool:
+        try:
+            import cv2  # type: ignore
+
+            rgb = np.asarray(pil_image)
+            gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+            h_im, w_im = gray.shape[:2]
+            cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+            min_w = max(72, int(w_im * 0.14))
+            faces = cascade.detectMultiScale(gray, scaleFactor=1.08, minNeighbors=4, minSize=(min_w, min_w))
+            for (fx, fy, fw, fh) in faces:
+                if (fy + fh * 0.5) <= h_im * 0.78 and fw >= min_w:
+                    return True
+            return False
+        except Exception:
+            return True
+
+    resolved_images: dict[str, Path] = {}
+    need_gen_items: list[dict] = []
+    for item in items:
+        sid = str(item["id"])
+        img_name = str(item.get("image") or "").strip()
+        existing_p = (job_dir / img_name) if img_name else None
+        if item.get("generate_image") or not existing_p or not existing_p.exists():
+            need_gen_items.append(item)
+        else:
+            resolved_images[sid] = existing_p
+
+    if need_gen_items:
+        t_s0 = time.time()
+        from diffusers import EulerDiscreteScheduler, StableDiffusionXLPipeline
+
+        s0_model = "SG161222/RealVisXL_V5.0_Lightning"
+        s0_dtype = torch.bfloat16 if cc_major >= 8 else torch.float16
+        print(f"[StudioV9.1/Stage0] Loading {s0_model} ({s0_dtype}) for {len(need_gen_items)} Tamil cinema portrait(s)...", flush=True)
+        sdxl = StableDiffusionXLPipeline.from_pretrained(
+            s0_model,
+            torch_dtype=s0_dtype,
+            variant="fp16",
+            use_safetensors=True,
+            low_cpu_mem_usage=True,
+        )
+        # Official ByteDance SDXL-Lightning / RealVisXL Lightning scheduler: EulerDiscrete with trailing timesteps!
+        # (Fixes harsh HDR / blown-out white forehead highlights caused by Karras sigmas on Lightning checkpoints!)
+        sdxl.scheduler = EulerDiscreteScheduler.from_config(
+            sdxl.scheduler.config,
+            timestep_spacing="trailing",
+        )
+        if hasattr(sdxl, "vae") and hasattr(sdxl.vae, "enable_slicing"):
+            sdxl.vae.enable_slicing()
+        # Cast EVERY submodule uniformly to s0_dtype (fixes SG161222 text_encoder_2 float32/fp16 mismatch!)
+        sdxl.to(device="cuda", dtype=s0_dtype)
+        print(f"[StudioV9.1/Stage0] Loaded {s0_model} in {time.time() - t_s0:.1f}s!", flush=True)
+
+        default_neg_img = (
+            "cartoon, 3d render, anime, illustration, painting, harsh hdr, oversaturated, overexposed, "
+            "white forehead patch, shiny plastic skin, harsh flash, western caucasian, modern skyscrapers, "
+            "stock photo watermark, text, letters, logo, blurry, distorted face, extra fingers, "
+            "cropped head, back of head, side profile, mask, sunglasses, lowres, ugly"
+        )
+        for idx0, item in enumerate(need_gen_items, start=1):
+            sid = str(item["id"])
+            orientation = str(item.get("orientation") or "portrait").strip().lower()
+            iw, ih = (768, 1344) if orientation == "portrait" else (1344, 768)
+            base_ip = str(item.get("image_prompt") or item.get("prompt") or "South Indian Tamil cinema portrait").strip()
+            neg_ip = str(item.get("negative_image_prompt") or default_neg_img).strip()
+            want_face = bool(enable_lipsync and item.get("lipsync", True))
+            base_seed = int(item.get("seed") or (101 + idx0 * 31))
+
+            best_img = None
+            face_ok = False
+            t_img = time.time()
+            max_tries = 3 if want_face else 1
+            for attempt in range(max_tries):
+                p_cur = base_ip if attempt == 0 else (
+                    f"Natural soft-lit close-up front-facing portrait looking at camera, full clear face centered, {base_ip}"
+                )
+                gen0 = torch.Generator(device="cuda").manual_seed(base_seed + attempt * 997)
+                with torch.inference_mode():
+                    cand = sdxl(
+                        prompt=p_cur,
+                        negative_prompt=neg_ip,
+                        width=iw,
+                        height=ih,
+                        num_inference_steps=6,
+                        guidance_scale=1.5,
+                        generator=gen0,
+                    ).images[0]
+                best_img = cand
+                if not want_face or _has_clear_front_face(cand):
+                    face_ok = True
+                    break
+                print(f"  [S0 {idx0}/{len(need_gen_items)}] {sid} attempt {attempt + 1}: face not centered/front-facing, retrying...", flush=True)
+
+            if best_img is not None:
+                s0_jpg = stage0_dir / f"{sid}.jpg"
+                still_out = out_dir / f"{sid}_still.jpg"
+                best_img.convert("RGB").save(s0_jpg, format="JPEG", quality=94)
+                shutil.copy2(s0_jpg, still_out)
+                resolved_images[sid] = s0_jpg
+                print(
+                    f"  [S0 {idx0}/{len(need_gen_items)}] OK {sid}: {iw}x{ih} RealVisXL portrait "
+                    f"(face_verified={face_ok}, {s0_jpg.stat().st_size // 1024} KB) in {time.time() - t_img:.1f}s!",
+                    flush=True,
+                )
+
+        del sdxl
+        gc.collect()
+        torch.cuda.empty_cache()
 
     # =========================================================================
     # STAGE 1: Real Live-Action Cinema Motion (Wan 2.2 TI2V-5B on L4 22GB!)
@@ -472,10 +590,10 @@ def run_batch(
 
     for idx, item in enumerate(items, start=1):
         sid = str(item["id"])
-        img_p = job_dir / str(item["image"])
+        img_p = resolved_images.get(sid) or (job_dir / str(item.get("image") or ""))
         s1_mp4 = stage1_dir / f"{sid}_s1.mp4"
         final_mp4 = out_dir / f"{sid}.mp4"
-        if not img_p.exists():
+        if not img_p or not img_p.exists():
             print(f"  [S1 {idx}/{len(items)}] SKIP {sid}: image missing", flush=True)
             continue
 
@@ -496,7 +614,7 @@ def run_batch(
 
             if engine == "wan22":
                 mod = int(pipe.vae_scale_factor_spatial * pipe.transformer.config.patch_size[1])
-                tw, th = (480, 832) if orientation == "portrait" else (832, 480)
+                tw, th = (512, 896) if orientation == "portrait" else (896, 512)
                 w, h = (tw // mod) * mod, (th // mod) * mod
                 nf = max(25, min(81, ((int(item.get("num_frames") or 61) - 1) // 4) * 4 + 1))
                 steps = max(14, min(32, int(item.get("num_inference_steps") or 18)))
@@ -668,7 +786,7 @@ def run_batch(
         rel_base = upload_prefix.strip("/")
         uploaded = 0
         for p in sorted(out_dir.iterdir()):
-            if p.is_file() and (p.suffix == ".mp4" or p.name == "results.json"):
+            if p.is_file() and (p.suffix in (".mp4", ".jpg") or p.name == "results.json"):
                 remote_rel = f"{rel_base}/{p.name}"
                 ts_obj.upload_file(str(p), remote_rel)
                 uploaded += 1

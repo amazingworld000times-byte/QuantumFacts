@@ -707,17 +707,17 @@ Return ONLY valid JSON:
             meta_src = await _call_llm_json(p_focus, config)
             long_scenes = list(meta_src.get("scenes") or [])
 
-    # Punchy 7-scene (~45-52s) Vertical Short (fast 3.5-5.5s alternating close-up talking cuts like viral Tamil AI comedy Shorts!)
+    # Punchy 7-scene (~35-45s) Vertical Short (fast 3.5-5.5s alternating close-up talking cuts like viral Tamil AI comedy Shorts!)
     short_scenes: list[dict[str, Any]] = []
     if mode in ("short", "both"):
-        short_prompt = f"""Write a super-punchy 48-second vertical Tamil Comedy Short (EXACTLY 7 fast scenes, 10-16 spoken Tamil words EACH = ~3.5-5.5 seconds per dialogue turn!) with snappy shot/reverse-shot close-up banter between characters and a killer twist punchline!
+        short_prompt = f"""Write a super-punchy 40-second vertical Tamil Comedy Short (EXACTLY 7 fast scenes, STRICTLY 7-11 spoken Tamil words EACH = ~3.5-5.0 seconds per turn! NEVER write long speeches!) with snappy shot/reverse-shot close-up banter between characters and a killer twist punchline!
 TOPIC: {story.title}
 PREMISE: {story.summary}
 {continuity}
 {comedy_rules}
 {lang_guide}
 
-Structure of the 7 snappy scenes (EVERY scene MUST feature ONE clear close-up front-facing speaking character!):
+Structure of the 7 snappy scenes (EVERY scene MUST be a tight 1-line dialogue of 7-11 words with ONE clear front-facing close-up speaking character!):
 - Scene 1: Instant hilarious accusation/problem hook (0.0s)!
 - Scenes 2-5: Rapid-fire back-and-forth wordplay exchanges switching speakers EVERY scene (Speaker A -> Speaker B -> Speaker A -> Speaker B)!
 - Scene 6: The UNEXPECTED TWIST PUNCHLINE (sfx_cue='gavel' or 'rimshot')!
@@ -863,7 +863,7 @@ Return ONLY valid JSON:
 
     short_scenes: list[dict[str, Any]] = []
     if mode in ("short", "both"):
-        sp = f"""Write a COMPLETE, deeply moving/gripping 50-second vertical Tamil Short (EXACTLY 7 cinematic scenes, 12-17 spoken Tamil words EACH = ~4-6 seconds per shot!) with multi-speaker close-up dialogue portraits (unobstructed front-facing faces for live lip-sync!) and a complete unforgettable ending!
+        sp = f"""Write a COMPLETE, deeply moving/gripping 42-second vertical Tamil Short (EXACTLY 7 cinematic scenes, STRICTLY 8-12 spoken Tamil words EACH = ~4.0-5.5 seconds per shot! NEVER write long paragraphs!) with multi-speaker close-up dialogue portraits (EVERY scene MUST describe ONE specific South Indian Tamil character in a clear front-facing close-up portrait in the same village/story set — ideal for true audio lip-sync!) and a complete unforgettable ending!
 TOPIC: {story.title}
 PREMISE: {story.summary}
 {continuity}

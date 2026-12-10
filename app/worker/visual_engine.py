@@ -699,7 +699,6 @@ async def fetch_openverse_image(query: str, out_path: Path, tracker: QuotaTracke
     queries = [" ".join(raw_terms)]
     if len(raw_terms) >= 2:
         queries.append(" ".join(raw_terms[:2]))
-    queries.extend(["modern city skyline", "business office laptop", "coffee cup desk", "indian city street", "sunset buildings"])
     want_aspect = "wide" if orientation == "landscape" else "tall"
     try:
         async with httpx.AsyncClient(timeout=18.0, headers=UA_HEADER) as client:
@@ -846,7 +845,16 @@ async def acquire_realistic_scene_image(
     if poll_img and poll_img.exists():
         return poll_img
 
-    # 4. Curated High-Resolution DSLR StockSnap / Wikimedia Photography (2K-4K, ZERO cartoon filter, ZERO Flickr toys!)
+    # 4. AI Horde Free GPU Photorealistic backup BEFORE stock photos for character stories & comedies
+    # (NEVER substitute random Western StockSnap photos like yoga/cityscapes for Tamil comedy/story characters!)
+    genre_kind = get_genre(content_mode).get("pipeline_kind", "")
+    is_character_story = genre_kind in ("comedy_skit", "story_drama")
+    if is_character_story and not tracker.horde_unavailable:
+        horde_img = await generate_realistic_ai_horde(cinema_prompt, out_path, tracker, orientation=orientation)
+        if horde_img and horde_img.exists():
+            return horde_img
+
+    # 5. Curated High-Resolution DSLR StockSnap / Wikimedia Photography (documentary / non-character backup)
     for fetcher in (
         lambda: fetch_openverse_image(stock_query, out_path, tracker, orientation=orientation),
         lambda: fetch_wikimedia_image(stock_query, out_path, tracker),
@@ -855,8 +863,8 @@ async def acquire_realistic_scene_image(
         if raw and raw.exists():
             return polish_realistic_photo(raw, out_path)
 
-    # 5. AI Horde Free GPU Photorealistic backup (zero-wait models)
-    if image_provider in ("cloudflare_flux_realistic", "cloudflare_flux_comic", "ai_horde") and not tracker.horde_unavailable:
+    # 6. AI Horde Free GPU backup for non-character genres if stock failed too
+    if (not is_character_story) and image_provider in ("cloudflare_flux_realistic", "cloudflare_flux_comic", "ai_horde") and not tracker.horde_unavailable:
         horde_img = await generate_realistic_ai_horde(cinema_prompt, out_path, tracker, orientation=orientation)
         if horde_img and horde_img.exists():
             return horde_img

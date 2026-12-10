@@ -476,6 +476,11 @@ async def _render_comic_sequence_with_qa(
 
     use_lightning_batch = bool(is_lightning_gpu_configured() and ai_video_budget[0] > 0)
     per_shot_budget = [0] if use_lightning_batch else ai_video_budget
+    genre_kind = get_genre(config.get("content_mode", "pov_life_finance")).get("pipeline_kind", "")
+    # Studio V9.1: When Lightning L4 is active for 100% Animated Shorts or Comedy/Story genres,
+    # generate 100% consistent Tamil cinema close-up portraits DIRECTLY on L4 Stage 0 (RealVisXL V5.0 Lightning)
+    # — completely bypassing Cloudflare 10k-neuron limits and random StockSnap photos!
+    gpu_direct_gen = bool(use_lightning_batch and (pure_animated_mode or genre_kind in ("comedy_skit", "story_drama")))
 
     async def _acquire_for_item(item: dict[str, Any]) -> None:
         async with acq_sem:
@@ -487,6 +492,20 @@ async def _render_comic_sequence_with_qa(
             sq1 = str(sc.get("stock_query_1") or sc.get("stock_query") or "indian city street")
             sq2 = str(sc.get("stock_query_2") or sq1)
             seq_tag = f"{prefix}_{idx:02d}"
+
+            # Direct L4 Stage 0 + Stage 1 + Stage 2 path: ZERO StockSnap downloads, ZERO wasted Vision QA on stock!
+            if gpu_direct_gen and idx <= int(ai_video_budget[0]):
+                item["needs_l4_stage0"] = True
+                item["asset_1"] = None
+                item["is_vid_1"] = False
+                item["img_1"] = None
+                item["asset_2"] = None
+                item["is_vid_2"] = False
+                item["img_2"] = None
+                item["asset_3"] = None
+                item["is_vid_3"] = False
+                item["img_3"] = None
+                return
 
             reused_from_long = bool(not is_long_seq and reusable_comic_pool and len(reusable_comic_pool) >= 2)
             # Shot 1: Hero realistic AI-animated video / cinema frame (prefer reusing REAL animated MP4 clips from Long in 'both' mode!)
@@ -652,7 +671,7 @@ async def _render_comic_sequence_with_qa(
         else:
             note(f"AI Visual Vision Audit PASSED all {len(panel_audit_list)} realistic frames cleanly!")
 
-    # Step C2: 24/7 Unattended Lightning AI L4 Batch Animation (Wan 2.2 TI2V-5B + ByteDance LatentSync-1.6 Tamil Lip-Sync!)
+    # Step C2: 24/7 Unattended Lightning AI L4 3-Stage Cinema Batch (Stage 0 RealVisXL Portraits -> Stage 1 Wan 2.2 -> Stage 2 LatentSync-1.6!)
     if use_lightning_batch and ai_video_budget[0] > 0:
         ls_before = tracker.lipsync_clips_count
         lg_count = await animate_scenes_batch_lightning(
@@ -665,14 +684,48 @@ async def _render_comic_sequence_with_qa(
             ai_video_budget=ai_video_budget,
             orientation=orientation,
             pure_animated_mode=pure_animated_mode,
+            character_bible=character_bible,
+            generate_images_on_gpu=gpu_direct_gen,
             animated_videos_out=animated_videos_out,
         )
         ls_added = tracker.lipsync_clips_count - ls_before
         if lg_count > 0:
             note(
-                f"Lightning L4 24/7 GPU animated {lg_count} real Wan 2.2 live-action clip(s) "
+                f"Lightning L4 24/7 GPU generated & animated {lg_count} real Wan 2.2 live-action clip(s) "
                 f"({ls_added} with LatentSync-1.6 Tamil lip-sync) cleanly!"
             )
+
+    # Safety backfill ONLY for any scene that still lacks an asset (e.g. if Lightning L4 failed on a scene)
+    for item in active_items:
+        if item.get("asset_1") and Path(item["asset_1"]).exists():
+            continue
+        idx = item["idx"]
+        sc = item["sc"]
+        p1_prompt = str(sc.get("visual_prompt_1") or sc.get("comic_prompt_1") or sc.get("visual_prompt") or story.title)
+        sq1 = str(sc.get("stock_query_1") or sc.get("stock_query") or "indian cinema portrait")
+        fb_img = await acquire_realistic_scene_image(
+            scene_prompt=p1_prompt,
+            character_bible=character_bible,
+            stock_query=sq1,
+            out_path=work_dir / f"shot_backfill_{prefix}_{idx:02d}.jpg",
+            tracker=tracker,
+            image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
+            fallback_urls=story.image_urls,
+            orientation=orientation,
+            visual_style=config.get("visual_style", "realistic_cinema"),
+            content_mode=config.get("content_mode", "pov_life_finance"),
+        )
+        if not fb_img or not fb_img.exists():
+            fb_img = render_comic_fallback_card(
+                work_dir / f"{prefix}_fallback_{idx:02d}.jpg",
+                headline=sc.get("rule_text") or sc.get("metric_value") or story.title[:50],
+                key_points=[sc.get("metric_label", ""), sc.get("rule_tag", ""), story.title[:60]],
+                width=width, height=height, accent_color=accent_color, channel_name=channel_name,
+            )
+        item["asset_1"] = fb_img
+        item["img_1"] = fb_img
+        item["is_vid_1"] = False
+        item["is_lipsynced_1"] = False
 
     # Build verified stills pool ONLY AFTER Step C auto-redo so thumbnails NEVER receive a rejected pre-redo image!
     all_visual_stills: list[Path] = []
@@ -764,18 +817,21 @@ async def _render_comic_sequence_with_qa(
             note(f"Auto-redoing Scene {bad_idx} (defects={dtypes})...")
             match["sc"]["rule_tag"] = ""
             match["sc"]["rule_text"] = ""
-            # If any visual slot on this failed scene was a stock video, replace it with a clean curated realistic photo!
+            # If a non-AI stock video slot failed QA, replace it with a clean still — NEVER downgrade a real
+            # Lightning L4 Wan 2.2 / LatentSync-1.6 talking video clip back to a static stock photo!
             for v_slot, a_slot, i_slot, sq_k in (
                 ("is_vid_1", "asset_1", "img_1", "stock_query_1"),
                 ("is_vid_2", "asset_2", "img_2", "stock_query_2"),
                 ("is_vid_3", "asset_3", "img_3", "stock_query_1"),
             ):
+                if a_slot == "asset_1" and (match.get("is_lipsynced_1") or (match.get("is_vid_1") and (pure_animated_mode or use_lightning_batch))):
+                    continue
                 if match.get(v_slot) or any(d in dtypes for d in ("corrupt", "clip")):
                     if match.get(v_slot):
                         fresh = await acquire_realistic_scene_image(
                             scene_prompt=str(match["sc"].get("visual_prompt_1") or story.title),
                             character_bible=character_bible,
-                            stock_query=str(match["sc"].get(sq_k) or "modern city skyline"),
+                            stock_query=str(match["sc"].get(sq_k) or "south indian cinema scene"),
                             out_path=work_dir / f"qa_heal_{prefix}_{bad_idx}_{a_slot}.jpg",
                             tracker=tracker,
                             image_provider=config.get("image_provider", "cloudflare_flux_realistic"),

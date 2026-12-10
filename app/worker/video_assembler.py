@@ -95,10 +95,10 @@ def build_scene_karaoke_ass(
         tamil_font = "Noto Sans Tamil"
 
     base_font = tamil_font if is_tamil_script else latin_font
-    font_size = int(height * (0.039 if not is_vertical else 0.027))
-    margin_v = int(height * (0.095 if not is_vertical else 0.165))
-    margin_lr = int(width * (0.090 if not is_vertical else 0.090))
-    outline_px = 4.2 if not is_vertical else 3.6
+    font_size = int(height * (0.041 if not is_vertical else 0.036))
+    margin_v = int(height * (0.095 if not is_vertical else 0.225))
+    margin_lr = int(width * (0.085 if not is_vertical else 0.075))
+    outline_px = 4.5 if not is_vertical else 4.8
 
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -109,7 +109,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Karaoke,{base_font},{font_size},&H00FFFFFF,&H009AA4B2,&H00080A10,&H78000000,-1,0,0,0,100,100,0.4,0,1,{outline_px},2.2,2,{margin_lr},{margin_lr},{margin_v},1
+Style: Karaoke,{base_font},{font_size},&H00FFFFFF,&H00C8D1DC,&H00080A10,&H88000000,-1,0,0,0,100,100,0.4,0,1,{outline_px},2.8,2,{margin_lr},{margin_lr},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -117,8 +117,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     words = clean.split()
     chunks = _wrap_chunks_by_chars(
         words,
-        max_words=6 if not is_vertical else 4,
-        max_chars=46 if not is_vertical else 28,
+        max_words=6 if not is_vertical else 3,
+        max_chars=46 if not is_vertical else 22,
     )
     if not chunks:
         return None
@@ -481,18 +481,19 @@ def render_animated_video_beat(
         src_dur = duration
 
     use_pingpong = (not preserve_lipsync) and (src_dur >= 1.4) and (duration > src_dur * 1.24)
+    sharpen = "unsharp=3:3:0.35:3:3:0.0"
     if preserve_lipsync:
-        # Exact 1:1 audio-locked playback for LatentSync-1.6 lip-synced talking videos!
+        # Exact 1:1 audio-locked playback for LatentSync-1.6 lip-synced talking videos with crisp HD upscale!
         base_chain = (
             f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"{crop_expr},fps={fps},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=2.0"
+            f"{crop_expr},{sharpen},fps={fps},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=2.0"
         )
         in_args = ["-i", str(video_path)]
     elif use_pingpong:
         # Seamless forward + reverse cycle stretched softly to 1.15x so character motion flows naturally with zero frame-snap!
         base_chain = (
             f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"{crop_expr},fps={fps},setpts=1.15*(PTS-STARTPTS),split[fwd][rev_in];"
+            f"{crop_expr},{sharpen},fps={fps},setpts=1.15*(PTS-STARTPTS),split[fwd][rev_in];"
             f"[rev_in]reverse,setpts=PTS-STARTPTS[rev];"
             f"[fwd][rev]concat=n=2:v=1:a=0,loop=-1:size=900:start=0,trim=duration={duration:.3f},setpts=PTS-STARTPTS"
         )
@@ -501,13 +502,13 @@ def render_animated_video_beat(
         stretch = min(1.24, max(1.0, (duration + 0.05) / max(0.5, src_dur)))
         base_chain = (
             f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"{crop_expr},fps={fps},setpts={stretch:.3f}*(PTS-STARTPTS)"
+            f"{crop_expr},{sharpen},fps={fps},setpts={stretch:.3f}*(PTS-STARTPTS)"
         )
         in_args = ["-stream_loop", "-1", "-i", str(video_path)]
     else:
         base_chain = (
             f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"{crop_expr},fps={fps},setpts=PTS-STARTPTS"
+            f"{crop_expr},{sharpen},fps={fps},setpts=PTS-STARTPTS"
         )
         in_args = ["-stream_loop", "-1", "-i", str(video_path)]
 
