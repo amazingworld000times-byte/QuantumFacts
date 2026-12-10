@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from pathlib import Path
 from typing import Any
@@ -1180,6 +1181,7 @@ async def maybe_animate_modal_clip(
         "num_frames": 73,
         "num_inference_steps": 24,
         "guidance_scale": 5.0,
+        "async": True,
     }
     if secret:
         payload["secret"] = secret
@@ -1188,6 +1190,28 @@ async def maybe_animate_modal_clip(
     try:
         async with httpx.AsyncClient(timeout=360.0, follow_redirects=True) as client:
             resp = await client.post(url, json=payload)
+
+            # Support async job polling (prevents Cloudflare Tunnel 100s HTTP 524 timeouts!)
+            if resp.status_code == 202 and "json" in (resp.headers.get("content-type", "").lower()):
+                job_info = resp.json()
+                jid = str(job_info.get("job_id") or "").strip()
+                if not jid:
+                    raise RuntimeError(f"Remote GPU returned 202 without job_id: {resp.text[:160]}")
+                base_u = url.rsplit("/animate", 1)[0].rstrip("/")
+                poll_url = f"{base_u}/result/{jid}"
+                headers_poll = {"X-Video-Secret": secret} if secret else {}
+                logger.info("Remote GPU accepted async job %s — polling for animated MP4...", jid)
+                deadline = time.time() + 330.0
+                while time.time() < deadline:
+                    await asyncio.sleep(4.0)
+                    pr = await client.get(poll_url, headers=headers_poll, timeout=30.0)
+                    if pr.status_code == 202:
+                        continue
+                    resp = pr
+                    break
+                else:
+                    raise RuntimeError(f"Remote GPU async job {jid} timed out after 330s")
+
         if resp.status_code == 200 and len(resp.content) > 25_000 and "video" in (resp.headers.get("content-type", "").lower()):
             out_mp4.parent.mkdir(parents=True, exist_ok=True)
             out_mp4.write_bytes(resp.content)
