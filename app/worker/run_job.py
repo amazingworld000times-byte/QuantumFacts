@@ -213,6 +213,7 @@ def _render_single_scene_clip_sync(
     height: int,
     work_dir: Path,
     config: dict[str, Any],
+    is_lipsynced_1: bool = False,
 ) -> tuple[Path, float]:
     """Assemble one statement clip with 3 to 4 crisp realistic animated beats + 30fps chart/question + karaoke captions."""
     anchor = config.get("anchor", {})
@@ -227,33 +228,52 @@ def _render_single_scene_clip_sync(
     use_three_beats = has_shot_2 and total_scene_dur >= 4.4
     motion_beat = sc.get("motion_beat") or {}
     beat_kind = str(motion_beat.get("kind") or "")
+    skip_mg = bool(sc.get("skip_motion_beat") or not motion_beat)
 
-    ov1_png = render_pov_card_overlay_png(
-        work_dir / f"{prefix}_ov1_{idx:02d}.png",
-        width=width,
-        height=height,
-        metric_label=sc.get("metric_label", ""),
-        metric_value=sc.get("metric_value", ""),
-        rule_tag="" if (use_three_beats or beat_kind == "rule_reveal") else sc.get("rule_tag", ""),
-        rule_text="" if (use_three_beats or beat_kind == "rule_reveal") else sc.get("rule_text", ""),
-        channel_name=channel_name,
-        accent_color=accent_color,
-    )
-    ok_ov, tofu_ov = detect_tofu_boxes_in_png(ov1_png)
-    if not ok_ov:
-        logger.warning("Pre-render QA detected %s in %s — clearing suspect overlay text.", tofu_ov, ov1_png.name)
+    # Pure Cinema Mode (Comedy Skits, Christmas Stories, Mystery Drama, 100% AI-Animated Shorts):
+    # Keep talking faces 100% clean & unobstructed — ZERO floating finance/metric cards over cinema portraits!
+    ov1_png: Path | None = None
+    if not skip_mg:
         ov1_png = render_pov_card_overlay_png(
             work_dir / f"{prefix}_ov1_{idx:02d}.png",
             width=width,
             height=height,
+            metric_label=sc.get("metric_label", ""),
+            metric_value=sc.get("metric_value", ""),
+            rule_tag="" if (use_three_beats or beat_kind == "rule_reveal") else sc.get("rule_tag", ""),
+            rule_text="" if (use_three_beats or beat_kind == "rule_reveal") else sc.get("rule_text", ""),
             channel_name=channel_name,
             accent_color=accent_color,
         )
+        ok_ov, tofu_ov = detect_tofu_boxes_in_png(ov1_png)
+        if not ok_ov:
+            logger.warning("Pre-render QA detected %s in %s — clearing suspect overlay text.", tofu_ov, ov1_png.name)
+            ov1_png = render_pov_card_overlay_png(
+                work_dir / f"{prefix}_ov1_{idx:02d}.png",
+                width=width,
+                height=height,
+                channel_name=channel_name,
+                accent_color=accent_color,
+            )
 
-    def _render_visual_slot(slot_asset: Path, slot_is_vid: bool, out_p: Path, dur_s: float, m_style: int, ov_p: Path | None) -> Path:
+    def _render_visual_slot(
+        slot_asset: Path,
+        slot_is_vid: bool,
+        out_p: Path,
+        dur_s: float,
+        m_style: int,
+        ov_p: Path | None,
+        preserve_ls: bool = False,
+    ) -> Path:
         if slot_is_vid:
             return render_animated_video_beat(
-                video_path=slot_asset, out_mp4=out_p, duration=dur_s, width=width, height=height, overlay_png=ov_p
+                video_path=slot_asset,
+                out_mp4=out_p,
+                duration=dur_s,
+                width=width,
+                height=height,
+                overlay_png=ov_p,
+                preserve_lipsync=preserve_ls,
             )
         return render_realistic_motion_beat(
             image_path=slot_asset, out_mp4=out_p, duration=dur_s, width=width, height=height, motion_style=m_style, overlay_png=ov_p
@@ -277,28 +297,27 @@ def _render_single_scene_clip_sync(
         return out_p
 
     beat_videos: list[tuple[Path, float]] = []
-    skip_mg = bool(sc.get("skip_motion_beat") or not motion_beat)
-    prefer_full_video = bool(is_vid_1 and not is_vid_2 and skip_mg)
-    if skip_mg:
+    prefer_full_video = bool(is_vid_1 and (is_lipsynced_1 or (not is_vid_2 and skip_mg)))
+    if skip_mg or is_lipsynced_1:
         # Pure Cinema Shot/Reverse-Shot mode (Tamil Court Comedy, Everyday/Family Comedy, Christmas Stories, Mystery Drama, 100% Animated Short!)
         if has_shot_3 and asset_2 and asset_3 and not prefer_full_video:
             d1 = round(total_scene_dur * 0.37 + BEAT_XFADE_SEC + 0.05, 3)
             d2 = round(total_scene_dur * 0.33 + BEAT_XFADE_SEC + 0.05, 3)
             d3 = round(total_scene_dur * 0.32 + 0.12, 3)
-            b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 3, ov1_png)
+            b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 3, ov1_png, preserve_ls=is_lipsynced_1)
             b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 3 + 1, None)
             b3 = _render_visual_slot(asset_3, is_vid_3, work_dir / f"{prefix}_s{idx:02d}_b3.mp4", d3, idx * 3 + 2, None)
             beat_videos.extend([(b1, d1), (b2, d2), (b3, d3)])
         elif has_shot_2 and asset_2 and not prefer_full_video:
             d1 = round(total_scene_dur * 0.56 + BEAT_XFADE_SEC + 0.06, 3)
             d2 = round(total_scene_dur * 0.46 + 0.12, 3)
-            b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png)
+            b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png, preserve_ls=is_lipsynced_1)
             b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 2 + 1, None)
             beat_videos.extend([(b1, d1), (b2, d2)])
         else:
-            # Keep 100% continuous real moving Wan 2.2 / EchoMimic video across the scene (zero downgrade to static slide!)
+            # Keep 100% continuous real moving Wan 2.2 + LatentSync-1.6 talking video across the entire dialogue line!
             d1 = round(total_scene_dur + 0.12, 3)
-            b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png)
+            b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png, preserve_ls=is_lipsynced_1)
             beat_videos.append((b1, d1))
     elif has_shot_3 and asset_2 and asset_3:
         # 4 crisp beats per long statement: Realistic Shot 1 -> Real HD B-roll/Shot 2 -> Animated Chart/Question -> Realistic Shot 3!
@@ -633,8 +652,9 @@ async def _render_comic_sequence_with_qa(
         else:
             note(f"AI Visual Vision Audit PASSED all {len(panel_audit_list)} realistic frames cleanly!")
 
-    # Step C2: 24/7 Unattended Lightning AI L4 Batch Animation (Wan 2.2 TI2V-5B, runs AFTER Vision QA so ZERO bad frames get animated!)
+    # Step C2: 24/7 Unattended Lightning AI L4 Batch Animation (Wan 2.2 TI2V-5B + ByteDance LatentSync-1.6 Tamil Lip-Sync!)
     if use_lightning_batch and ai_video_budget[0] > 0:
+        ls_before = tracker.lipsync_clips_count
         lg_count = await animate_scenes_batch_lightning(
             job_id=job_id,
             prefix=prefix,
@@ -644,10 +664,15 @@ async def _render_comic_sequence_with_qa(
             tracker=tracker,
             ai_video_budget=ai_video_budget,
             orientation=orientation,
+            pure_animated_mode=pure_animated_mode,
             animated_videos_out=animated_videos_out,
         )
+        ls_added = tracker.lipsync_clips_count - ls_before
         if lg_count > 0:
-            note(f"Lightning L4 24/7 GPU animated {lg_count} real Wan 2.2 live-action video clip(s) cleanly!")
+            note(
+                f"Lightning L4 24/7 GPU animated {lg_count} real Wan 2.2 live-action clip(s) "
+                f"({ls_added} with LatentSync-1.6 Tamil lip-sync) cleanly!"
+            )
 
     # Build verified stills pool ONLY AFTER Step C auto-redo so thumbnails NEVER receive a rejected pre-redo image!
     all_visual_stills: list[Path] = []
@@ -672,6 +697,7 @@ async def _render_comic_sequence_with_qa(
                 audio_path=item["audio"],
                 asset_1=item["asset_1"],
                 is_vid_1=item["is_vid_1"],
+                is_lipsynced_1=bool(item.get("is_lipsynced_1", False)),
                 img_1=item["img_1"],
                 asset_2=item["asset_2"],
                 is_vid_2=item["is_vid_2"],
@@ -762,6 +788,8 @@ async def _render_comic_sequence_with_qa(
                             match[a_slot] = fresh
                             match[i_slot] = fresh
                             match[v_slot] = False
+                            if a_slot == "asset_1":
+                                match["is_lipsynced_1"] = False
             mb = match["sc"].get("motion_beat")
             if isinstance(mb, dict):
                 if "polarity" in dtypes and mb.get("kind") == "comparison_chart":
@@ -777,6 +805,7 @@ async def _render_comic_sequence_with_qa(
                 audio_path=match["audio"],
                 asset_1=match["asset_1"],
                 is_vid_1=match["is_vid_1"],
+                is_lipsynced_1=bool(match.get("is_lipsynced_1", False)),
                 img_1=match.get("img_1_card_bg", match["img_1"]) if "img_1_card_bg" in match else match["img_1"],
                 asset_2=match["asset_2"],
                 is_vid_2=match["is_vid_2"],
@@ -910,11 +939,11 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
         effective_ep_fmt = str(config.get("effective_episode_format") or config.get("episode_format") or "auto_by_genre")
         is_pure_animated_short = effective_ep_fmt == "animated_short_100"
         if is_pure_animated_short:
-            # 100% AI-Animated Short: 5 tight scenes where EVERY scene is real moving Wan 2.2 / EchoMimic video (zero static slides!)
+            # 100% AI-Animated Short: up to 7 snappy dialogue cuts where EVERY scene is real moving Wan 2.2 + LatentSync-1.6 video!
             video_mode = "short"
-            if len(short_scenes) > 5:
-                picks = [0, 1, max(1, len(short_scenes) // 2), len(short_scenes) - 2, len(short_scenes) - 1]
-                short_scenes = [short_scenes[i] for i in dict.fromkeys(min(p, len(short_scenes) - 1) for p in picks)][:5]
+            if len(short_scenes) > 7:
+                picks = [0, 1, 2, max(2, len(short_scenes) // 2), len(short_scenes) - 3, len(short_scenes) - 2, len(short_scenes) - 1]
+                short_scenes = [short_scenes[i] for i in dict.fromkeys(min(p, len(short_scenes) - 1) for p in picks)][:7]
             for sc_item in short_scenes:
                 sc_item["skip_motion_beat"] = True
                 sc_item["motion_beat"] = None
@@ -950,7 +979,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 log(f"  [QA Long] {ql}")
             log(
                 f"  [AI Video Motion] Generated {len(long_animated_videos)} real AI-animated video clip(s) "
-                f"(total animated={tracker.animated_clips_count}, EchoMimic lip-sync={tracker.lipsync_clips_count})."
+                f"(total animated={tracker.animated_clips_count}, Tamil lip-sync={tracker.lipsync_clips_count})."
             )
             if final_long_mp4 and final_long_mp4.exists():
                 log(f"Long-Form verified & rendered: {final_long_mp4.name} ({final_long_mp4.stat().st_size / (1024*1024):.2f} MB)")
@@ -964,7 +993,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             elif video_mode == "short":
                 short_ai_budget = [ai_video_budget[0]]
             else:
-                # In 'both' mode, reuse Long's real animated MP4 clips + spend any remaining ZeroGPU budget!
+                # In 'both' mode, reuse Long's real animated MP4 clips + spend any remaining GPU budget!
                 short_ai_budget = [max(0, ai_video_budget[0])]
             log(
                 f"Step 4/6: Rendering 1080x1920 Realistic Animated Short "
@@ -985,7 +1014,11 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 tracker=tracker,
                 ai_video_budget=short_ai_budget,
                 reusable_comic_pool=all_comic_stills if all_comic_stills else None,
-                reusable_video_pool=long_animated_videos if long_animated_videos else None,
+                reusable_video_pool=(
+                    long_animated_videos
+                    if (long_animated_videos and genre_meta.get("pipeline_kind") not in ("comedy_skit", "story_drama"))
+                    else None
+                ),
                 animated_videos_out=short_animated_videos,
                 pure_animated_mode=is_pure_animated_short,
                 qa_log=qa_short,
@@ -995,7 +1028,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 log(f"  [QA Short] {qs}")
             log(
                 f"  [AI Video Motion] Short used {len(short_animated_videos)} real moving video scene(s) "
-                f"(total AI animated={tracker.animated_clips_count}, EchoMimic lip-sync={tracker.lipsync_clips_count})."
+                f"(total AI animated={tracker.animated_clips_count}, Tamil lip-sync={tracker.lipsync_clips_count})."
             )
             for an in tracker.animation_notes[-6:]:
                 log(f"  [AI Video Detail] {an}")

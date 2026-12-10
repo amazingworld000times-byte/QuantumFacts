@@ -580,7 +580,7 @@ CINEMA_DIALOGUE_SCENE_SCHEMA = """Each scene object in "scenes" MUST contain ALL
   "skip_motion_beat": true,
   "narration": "Pure spoken Tamil dialogue ONLY for this speaking character (NO speaker name prefix like 'Judge:' inside narration! Natural colloquial Tamil with ellipses '...' for comic/emotional timing!)",
   "caption_tanglish": "Exact clean Romanized Tanglish matching narration verbatim (Latin + ₹ ONLY!)",
-  "visual_prompt_1": "Opening PHOTOREALISTIC 4K Tamil live-action cinema medium close-up of the SPEAKING character in the exact recurring set — vivid facial expression, natural gesture, authentic costume from character_bible. ZERO text, ZERO letters, ZERO watermarks!",
+  "visual_prompt_1": "Opening PHOTOREALISTIC 4K Tamil live-action cinema CLOSE-UP or MEDIUM CLOSE-UP portrait of the SPEAKING character in the exact recurring set — unobstructed front-facing or 3/4-facing full face centered clearly in the upper half of the frame looking toward camera/listener, vivid comedy/emotional expression, natural skin texture, authentic costume from character_bible (ideal for natural facial acting & lip-sync!). ZERO text, ZERO letters, ZERO watermarks!",
   "visual_prompt_2": "SECOND distinct photorealistic live-action reverse-shot / reaction shot (e.g. wide 2-shot or close-up reaction of the listening character squinting in shock or laughing). ZERO text, ZERO watermarks!",
   "visual_prompt_3": "Optional THIRD distinct camera angle in the same scene (e.g. dramatic over-the-shoulder or prop close-up like wooden gavel / Christmas glowing star / clue). ZERO text!",
   "metric_label": "Optional tiny upper-right role badge in English/Latin ONLY (e.g. JUDGE SUNDARAM or CASE FILE) or empty string",
@@ -707,21 +707,21 @@ Return ONLY valid JSON:
             meta_src = await _call_llm_json(p_focus, config)
             long_scenes = list(meta_src.get("scenes") or [])
 
-    # Punchy 6-scene (~50s) Vertical Short (either standalone or best highlight cut!)
+    # Punchy 7-scene (~45-52s) Vertical Short (fast 3.5-5.5s alternating close-up talking cuts like viral Tamil AI comedy Shorts!)
     short_scenes: list[dict[str, Any]] = []
     if mode in ("short", "both"):
-        short_prompt = f"""Write a super-punchy 50-second vertical Tamil Comedy Short (EXACTLY 6 fast scenes, 14-20 words EACH!) with rapid multi-character banter and a killer twist punchline!
+        short_prompt = f"""Write a super-punchy 48-second vertical Tamil Comedy Short (EXACTLY 7 fast scenes, 10-16 spoken Tamil words EACH = ~3.5-5.5 seconds per dialogue turn!) with snappy shot/reverse-shot close-up banter between characters and a killer twist punchline!
 TOPIC: {story.title}
 PREMISE: {story.summary}
 {continuity}
 {comedy_rules}
 {lang_guide}
 
-Structure of the 6 fast scenes:
-- Scene 1: Instant hilarious accusation/problem hook!
-- Scenes 2-4: Rapid-fire back-and-forth wordplay exchanges switching speakers every scene!
-- Scene 5: The UNEXPECTED TWIST PUNCHLINE (sfx_cue='gavel' or 'rimshot')!
-- Scene 6: Shocked reaction & 'Wait for Part {ep_num + 1}!' punchy closer!
+Structure of the 7 snappy scenes (EVERY scene MUST feature ONE clear close-up front-facing speaking character!):
+- Scene 1: Instant hilarious accusation/problem hook (0.0s)!
+- Scenes 2-5: Rapid-fire back-and-forth wordplay exchanges switching speakers EVERY scene (Speaker A -> Speaker B -> Speaker A -> Speaker B)!
+- Scene 6: The UNEXPECTED TWIST PUNCHLINE (sfx_cue='gavel' or 'rimshot')!
+- Scene 7: Priceless stunned reaction & quick closer teasing Part {ep_num + 1}!
 
 {CINEMA_DIALOGUE_SCENE_SCHEMA}
 Return ONLY valid JSON:
@@ -733,7 +733,7 @@ Return ONLY valid JSON:
   "thumbnail_right_badge": "PART {ep_num}",
   "short_title": "Unexpected Tamil Comedy Twist - Part {ep_num} #Shorts",
   "episode_summary": "Short comedy episode Part {ep_num} recap",
-  "scenes": [ ...EXACTLY 6 SCENES... ]
+  "scenes": [ ...EXACTLY 7 SCENES... ]
 }}"""
         try:
             short_res = await _call_llm_json(short_prompt, config)
@@ -863,7 +863,7 @@ Return ONLY valid JSON:
 
     short_scenes: list[dict[str, Any]] = []
     if mode in ("short", "both"):
-        sp = f"""Write a COMPLETE, deeply moving/gripping 52-second vertical Tamil Short (EXACTLY 6 scenes, 16-22 words EACH!) with multi-speaker voices and a complete unforgettable ending!
+        sp = f"""Write a COMPLETE, deeply moving/gripping 50-second vertical Tamil Short (EXACTLY 7 cinematic scenes, 12-17 spoken Tamil words EACH = ~4-6 seconds per shot!) with multi-speaker close-up dialogue portraits (unobstructed front-facing faces for live lip-sync!) and a complete unforgettable ending!
 TOPIC: {story.title}
 PREMISE: {story.summary}
 {continuity}
@@ -879,7 +879,7 @@ Return ONLY valid JSON:
   "thumbnail_right_badge": "PART {ep_num}",
   "short_title": "{story.title[:70]} #Shorts",
   "episode_summary": "Short story Part {ep_num} recap",
-  "scenes": [ ...EXACTLY 6 SCENES... ]
+  "scenes": [ ...EXACTLY 7 SCENES... ]
 }}"""
         try:
             short_res = await _call_llm_json(sp, config)

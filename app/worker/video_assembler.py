@@ -462,11 +462,14 @@ def render_animated_video_beat(
     height: int = 1080,
     fps: int = 30,
     overlay_png: Path | None = None,
+    preserve_lipsync: bool = False,
 ) -> Path:
     """
-    Normalize any real HD stock clip or AI-animated Wan 2.2 / EchoMimic clip into a buttery 30fps High-Profile beat.
-    - If target duration <= 1.24x source duration: gentle forward cinema speed adjust (zero jump cuts!).
-    - If target duration > 1.24x source duration: seamless ping-pong forward/reverse blend (zero abrupt snap to frame 0!).
+    Normalize any real HD stock clip or AI-animated Wan 2.2 / LatentSync-1.6 clip into a buttery 30fps High-Profile beat.
+    - If preserve_lipsync=True (LatentSync-1.6 / EchoMimic): STRICT 1:1 real-time playback (ZERO time-stretching or
+      ping-ponging!), padding ONLY the tiny tail crossfade with tpad=stop_mode=clone so mouth sync stays locked to 1ms!
+    - Otherwise if target duration <= 1.24x source duration: gentle forward cinema speed adjust (zero jump cuts!).
+    - Otherwise: seamless ping-pong forward/reverse blend (zero abrupt snap to frame 0!).
     """
     from app.worker.tts_engine import probe_media_duration
 
@@ -477,8 +480,15 @@ def render_animated_video_beat(
     except Exception:
         src_dur = duration
 
-    use_pingpong = (src_dur >= 1.4) and (duration > src_dur * 1.24)
-    if use_pingpong:
+    use_pingpong = (not preserve_lipsync) and (src_dur >= 1.4) and (duration > src_dur * 1.24)
+    if preserve_lipsync:
+        # Exact 1:1 audio-locked playback for LatentSync-1.6 lip-synced talking videos!
+        base_chain = (
+            f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"{crop_expr},fps={fps},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=2.0"
+        )
+        in_args = ["-i", str(video_path)]
+    elif use_pingpong:
         # Seamless forward + reverse cycle stretched softly to 1.15x so character motion flows naturally with zero frame-snap!
         base_chain = (
             f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
