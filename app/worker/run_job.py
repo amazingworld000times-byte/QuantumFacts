@@ -309,25 +309,36 @@ def _render_single_scene_clip_sync(
         return out_p
 
     beat_videos: list[tuple[Path, float]] = []
-    prefer_full_video = bool(is_vid_1 and (is_lipsynced_1 or (not is_vid_2 and skip_mg)))
+    vid1_dur = 0.0
+    if is_vid_1 and asset_1 and asset_1.exists():
+        try:
+            vid1_dur = probe_media_duration(asset_1)
+        except Exception:
+            vid1_dur = 0.0
+    # Only stretch Beat 1 across the full scene when Beat 1's actual moving video covers the scene duration!
+    # When a Long scene runs 9-13s and Beat 1 is a 3.72s-6.92s LongCat talking cut, seamlessly cut to Beat 2/3
+    # reaction/reverse shots right when Beat 1 ends -> ZERO frozen last frames & movie-grade editing!
+    vid1_covers_scene = bool(is_vid_1 and (vid1_dur >= total_scene_dur - 1.15))
+    prefer_full_video = bool(is_vid_1 and (vid1_covers_scene or not has_shot_2))
     if skip_mg or is_lipsynced_1:
         # Pure Cinema Shot/Reverse-Shot mode (Tamil Court Comedy, Everyday/Family Comedy, Christmas Stories, Mystery Drama, 100% Animated Short!)
         if has_shot_3 and asset_2 and asset_3 and not prefer_full_video:
-            d1 = round(total_scene_dur * 0.37 + BEAT_XFADE_SEC + 0.05, 3)
-            d2 = round(total_scene_dur * 0.33 + BEAT_XFADE_SEC + 0.05, 3)
-            d3 = round(total_scene_dur * 0.32 + 0.12, 3)
+            d1 = round(min(vid1_dur, total_scene_dur * 0.42) + BEAT_XFADE_SEC, 3) if (is_vid_1 and vid1_dur >= 2.2) else round(total_scene_dur * 0.37 + BEAT_XFADE_SEC + 0.05, 3)
+            rem = max(2.2, total_scene_dur - max(1.0, d1 - BEAT_XFADE_SEC))
+            d2 = round(rem * 0.52 + BEAT_XFADE_SEC + 0.05, 3)
+            d3 = round(rem * 0.50 + 0.12, 3)
             b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 3, ov1_png, preserve_ls=is_lipsynced_1)
             b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 3 + 1, None)
             b3 = _render_visual_slot(asset_3, is_vid_3, work_dir / f"{prefix}_s{idx:02d}_b3.mp4", d3, idx * 3 + 2, None)
             beat_videos.extend([(b1, d1), (b2, d2), (b3, d3)])
         elif has_shot_2 and asset_2 and not prefer_full_video:
-            d1 = round(total_scene_dur * 0.56 + BEAT_XFADE_SEC + 0.06, 3)
-            d2 = round(total_scene_dur * 0.46 + 0.12, 3)
+            d1 = round(min(vid1_dur, total_scene_dur * 0.62) + BEAT_XFADE_SEC, 3) if (is_vid_1 and vid1_dur >= 2.2) else round(total_scene_dur * 0.56 + BEAT_XFADE_SEC + 0.06, 3)
+            d2 = round(max(1.8, total_scene_dur - max(1.0, d1 - BEAT_XFADE_SEC)) + 0.12, 3)
             b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png, preserve_ls=is_lipsynced_1)
             b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 2 + 1, None)
             beat_videos.extend([(b1, d1), (b2, d2)])
         else:
-            # Keep 100% continuous real moving Wan 2.2 + LatentSync-1.6 talking video across the entire dialogue line!
+            # Keep 100% continuous real moving LongCat-Avatar-1.6 talking video across the entire Short dialogue line!
             d1 = round(total_scene_dur + 0.12, 3)
             b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png, preserve_ls=is_lipsynced_1)
             beat_videos.append((b1, d1))
@@ -716,7 +727,9 @@ async def _render_comic_sequence_with_qa(
             sq2 = str(sc.get("stock_query_2") or sq1)
             seq_tag = f"{prefix}_{idx:02d}"
 
-            # Direct L4 Stage 0 + Stage 1 + Stage 2 path: ZERO StockSnap downloads, ZERO wasted Vision QA on stock!
+            # Direct GPU Stage 0 + Stage 1 path: for Shorts (<=6.5s) Beat 1 covers the full scene;
+            # for Long scenes (>5.0s), also acquire Beat 2 (and Beat 3 if >=11.5s) reverse/reaction cuts so
+            # Long scenes NEVER freeze on Beat 1's last frame after LongCat's opening 3.72s talking cut!
             if gpu_direct_gen and idx <= int(ai_video_budget[0]):
                 item["needs_l4_stage0"] = True
                 item["asset_1"] = None
@@ -728,6 +741,50 @@ async def _render_comic_sequence_with_qa(
                 item["asset_3"] = None
                 item["is_vid_3"] = False
                 item["img_3"] = None
+                if is_long_seq and item["seg_dur"] >= 5.0:
+                    a2, v2, i2 = await acquire_realistic_visual_shot(
+                        prompt=p2_prompt,
+                        stock_query=sq2,
+                        shot_id=f"{seq_tag}_s2",
+                        character_bible=character_bible,
+                        work_dir=work_dir,
+                        story_fallback_images=story.image_urls,
+                        config=config,
+                        tracker=tracker,
+                        ai_video_budget=[0],
+                        orientation=orientation,
+                        prefer_real_stock_video=True,
+                    )
+                    if a2 and a2.exists() and i2 and i2.exists():
+                        item["asset_2"] = a2
+                        item["is_vid_2"] = v2
+                        item["img_2"] = i2
+                        pid2 = idx * 10 + 2
+                        panel_audit_list.append((pid2, i2))
+                        panel_topics[pid2] = f"{sq2} — {p2_prompt[:90]}"
+                        panel_meta[pid2] = {"prompt": p2_prompt, "stock": sq2, "path": i2, "scene": item, "asset_slot": "asset_2", "img_slot": "img_2", "vid_slot": "is_vid_2"}
+                if is_long_seq and item["seg_dur"] >= 11.5:
+                    a3, v3, i3 = await acquire_realistic_visual_shot(
+                        prompt=p3_prompt,
+                        stock_query=sq1,
+                        shot_id=f"{seq_tag}_s3",
+                        character_bible=character_bible,
+                        work_dir=work_dir,
+                        story_fallback_images=story.image_urls,
+                        config=config,
+                        tracker=tracker,
+                        ai_video_budget=[0],
+                        orientation=orientation,
+                        prefer_real_stock_video=(idx % 2 == 1),
+                    )
+                    if a3 and a3.exists() and i3 and i3.exists():
+                        item["asset_3"] = a3
+                        item["is_vid_3"] = v3
+                        item["img_3"] = i3
+                        pid3 = idx * 10 + 3
+                        panel_audit_list.append((pid3, i3))
+                        panel_topics[pid3] = f"{sq1} — {p3_prompt[:90]}"
+                        panel_meta[pid3] = {"prompt": p3_prompt, "stock": sq1, "path": i3, "scene": item, "asset_slot": "asset_3", "img_slot": "img_3", "vid_slot": "is_vid_3"}
                 return
 
             reused_from_long = bool(not is_long_seq and reusable_comic_pool and len(reusable_comic_pool) >= 2)

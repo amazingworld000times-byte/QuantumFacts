@@ -466,6 +466,7 @@ async def animate_scenes_batch_lightning(
                 "prompt": motion_prompt,
                 "orientation": orientation,
                 "num_frames": 93,
+                "max_segments": 1 if prefix.startswith("long") else 2,
                 "num_inference_steps": 8,
                 "guidance_scale": 1.0,
                 "seed": 42 + idx * 17 + int(it.get("redo_seed_offset") or 0),

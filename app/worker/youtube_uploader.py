@@ -148,9 +148,16 @@ def add_video_to_playlist(youtube: Any, playlist_id: str, video_id: str) -> bool
             },
         }
     }
-    youtube.playlistItems().insert(part="snippet", body=body).execute()
-    logger.info("Added video %s to YouTube playlist %s", video_id, playlist_id)
-    return True
+    try:
+        youtube.playlistItems().insert(part="snippet", body=body).execute()
+        logger.info("Added video %s to YouTube playlist %s", video_id, playlist_id)
+        return True
+    except Exception as exc:
+        err_s = str(exc)
+        if "alreadyExists" in err_s or "409" in err_s and "already exists" in err_s.lower():
+            logger.info("Video %s is already in YouTube playlist %s (409 alreadyExists treated as OK).", video_id, playlist_id)
+            return True
+        raise
 
 
 def upload_video_to_youtube(
