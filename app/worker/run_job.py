@@ -692,7 +692,7 @@ async def _render_comic_sequence_with_qa(
         if lg_count > 0:
             note(
                 f"Lightning L4 24/7 GPU generated & animated {lg_count} real Wan 2.2 live-action clip(s) "
-                f"({ls_added} with LatentSync-1.6 Tamil lip-sync) cleanly!"
+                f"({ls_added} with unified LongCat-Avatar-1.6 Tamil lip-sync) cleanly!"
             )
 
     # Safety backfill ONLY for any scene that still lacks an asset (e.g. if Lightning L4 failed on a scene)

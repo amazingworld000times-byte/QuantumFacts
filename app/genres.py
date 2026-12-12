@@ -9,9 +9,9 @@ from typing import Any
 VISUAL_STYLES: dict[str, dict[str, str]] = {
     "animated_100": {
         "id": "animated_100",
-        "label": "🎬 100% AI-Animated (RealVisXL + Wan 2.2 + True Tamil Lip-Sync!)",
-        "short_label": "100% AI-Animated + Lip-Sync",
-        "description": "Every scene is 100% real moving live-action AI video with true audio-driven Tamil lip-sync (Stage 0 RealVisXL Portraits -> Stage 1 Wan 2.2 -> Stage 2 ByteDance LatentSync-1.6 on Lightning L4 — zero slides!).",
+        "label": "🎬 100% AI-Animated Cinema (LongCat-Avatar-1.6 Full-Body + True Tamil Lip-Sync!)",
+        "short_label": "100% AI-Animated Cinema",
+        "description": "Every scene is 100% unified end-to-end audio-driven live-action AI cinema (Stage 0 RealVisXL Medium-Wide 3/4 Cinema Frames -> Stage 1 LongCat-Video-Avatar-1.6 INT8 8-Step + Whisper-Large Tamil speech sync on Lightning L40S — natural full-body acting, zero ping-pong, zero slides!).",
     },
     "realistic_cinema": {
         "id": "realistic_cinema",

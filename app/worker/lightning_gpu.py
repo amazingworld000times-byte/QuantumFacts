@@ -1,8 +1,12 @@
 """
-24/7 Serverless Batch AI Live-Action Video Animator via Lightning AI Jobs (Machine.L4 24GB / Wan 2.2 TI2V-5B).
-- Runs 100% unattended inside GitHub Actions (even when your PC is switched off!).
-- Animates ALL scenes of an episode in ONE single L4 GPU job (zero repeated cold starts, zero Cloudflare timeouts!).
-- Lightning Job terminates automatically the exact second the batch finishes ($0.00 idle cost!).
+Studio V10 — 24/7 Serverless Unified Full-Body Audio-to-Video Cinema Engine via Lightning AI Jobs.
+- Primary Engine: meituan-longcat/LongCat-Video-Avatar-1.6 (INT8 + 8-step DMD/OPSD LoRA + Whisper-Large-v3 Tamil audio)
+  on Lightning Machine.L40S (48GB VRAM) — generates unified real-time 25fps full-body, hands, jaw, eyebrows,
+  eyes & exact Tamil lip-sync matching exact speech duration (ZERO ping-pong rewind, ZERO pasted-on 2D mouth mask!).
+- Stage 0: SG161222/RealVisXL_V5.0_Lightning generates consistent medium-wide / 3/4 South Indian Tamil cinema frames
+  in real multi-plane environments with natural eye-lines (NO passport mugshots, NO Cloudflare 429 fallbacks!).
+- Uses 100% pure Python lightning_sdk (Teamspace.upload_file / Job.run / download_file) — immune to CLI removals!
+- Lightning Job auto-terminates the exact second the batch finishes ($0.00 idle cost!).
 """
 from __future__ import annotations
 
@@ -11,9 +15,8 @@ import base64
 import json
 import logging
 import os
+import re
 import shutil
-import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -26,27 +29,16 @@ logger = logging.getLogger("tamil_studio.lightning_gpu")
 ANIMATE_BATCH_SCRIPT = BASE_DIR / "lightning_worker" / "animate_batch.py"
 
 
-def _find_lightning_cli() -> str:
-    py_dir = Path(sys.executable).resolve().parent
-    for name in ("lightning.exe", "lightning"):
-        cand = py_dir / name
-        if cand.exists():
-            return str(cand)
-    found = shutil.which("lightning")
-    return found or "lightning"
-
-
 def _ensure_lightning_auth_env() -> bool:
-    """Ensure Lightning SDK/CLI has valid credentials from env (API key, auth token, or login JSON)."""
+    """Ensure Lightning SDK has valid credentials from env (API key, auth token, or login JSON)."""
     if os.getenv("LIGHTNING_API_KEY", "").strip() or os.getenv("LIGHTNING_AUTH_TOKEN", "").strip():
         return True
     login_json_raw = os.getenv("LIGHTNING_LOGIN_JSON", "").strip()
     login_path = Path.home() / ".lightning" / "login.json"
     if login_json_raw:
         try:
-            # Accept either raw JSON or base64-encoded JSON
             text = login_json_raw if login_json_raw.startswith("{") else base64.b64decode(login_json_raw).decode("utf-8")
-            json.loads(text)  # validate
+            json.loads(text)
             login_path.parent.mkdir(parents=True, exist_ok=True)
             login_path.write_text(text, encoding="utf-8")
             try:
@@ -68,38 +60,78 @@ def is_lightning_gpu_configured() -> bool:
     return _ensure_lightning_auth_env()
 
 
+def _upload_batch_dir_sdk(ts_obj: Any, local_dir: Path, remote_base_rel: str) -> int:
+    """
+    Upload every file in local_dir to Teamspace Drive using pure Python lightning_sdk
+    (Teamspace.upload_file) — works reliably across all lightning-sdk 2026+ versions without any CLI binary!
+    """
+    base = remote_base_rel.strip("/")
+    uploaded = 0
+    for p in sorted(local_dir.iterdir()):
+        if not p.is_file():
+            continue
+        remote_rel = f"{base}/{p.name}"
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                ts_obj.upload_file(str(p), remote_rel, progress_bar=False)
+                uploaded += 1
+                last_exc = None
+                break
+            except TypeError:
+                # Older lightning-sdk versions without progress_bar kwarg
+                ts_obj.upload_file(str(p), remote_rel)
+                uploaded += 1
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("Lightning SDK upload retry %d/3 for %s: %s", attempt + 1, p.name, exc)
+                time.sleep(2 * (attempt + 1))
+        if last_exc is not None:
+            raise RuntimeError(f"Lightning SDK upload failed for {p.name}: {last_exc}") from last_exc
+    return uploaded
+
+
 def _sync_run_lightning_batch(
     *,
     job_id: str,
     prefix: str,
     scene_requests: list[dict[str, Any]],
     work_dir: Path,
-    machine_name: str = "L4",
-    engine_pref: str = "wan22",
+    machine_name: str = "",
+    engine_pref: str = "longcat_avatar",
     enable_lipsync: bool = True,
 ) -> dict[str, tuple[Path, Path | None, str, bool]]:
     """
-    Upload scene prompts/stills (+ scene Tamil audio for Stage 2 ByteDance/LatentSync-1.6 lip-sync!) ->
-    run ONE Lightning L4 GPU Job (Stage 0 RealVisXL Portraits -> Stage 1 Wan 2.2 TI2V-5B -> Stage 2 LatentSync-1.6)
-    -> download animated MP4s + sharp Stage 0 stills -> clean up Drive.
+    Upload scene prompts/stills + Tamil dialogue WAV/MP3 via pure Python Teamspace SDK ->
+    run ONE Lightning GPU Container Job (Stage 0 RealVisXL Cinema Frame -> Stage 1 LongCat-Video-Avatar-1.6
+    unified full-body + facial acting + exact Tamil audio sync, or legacy Wan 2.2 fallback)
+    -> download animated MP4s + sharp Stage 0 stills.
     Returns mapping: shot_id -> (local_mp4_path, local_still_jpg_or_None, engine_label, is_lipsynced).
     """
     if not scene_requests or not _ensure_lightning_auth_env():
         return {}
 
-    from lightning_sdk import Job, Machine
+    from lightning_sdk import Job, Machine, Teamspace
 
     org = os.getenv("LIGHTNING_ORG", "amazingworld000times-byte-org").strip()
     teamspace = os.getenv("LIGHTNING_TEAMSPACE", "general").strip()
-    docker_image = os.getenv("LIGHTNING_DOCKER_IMAGE", "pytorch/pytorch:2.5.1-cuda12.1-cudnn9-runtime").strip()
     hf_token = os.getenv("HF_TOKEN", "").strip()
     api_key = os.getenv("LIGHTNING_API_KEY", "").strip()
-    lightning_cli = _find_lightning_cli()
-    cli_env = os.environ.copy()
 
-    machine_key = (os.getenv("LIGHTNING_MACHINE", machine_name) or "L4").strip().upper()
-    machine_obj = getattr(Machine, machine_key, Machine.L4)
-    engine_choice = (os.getenv("LIGHTNING_VIDEO_ENGINE", engine_pref) or "wan22").strip().lower()
+    engine_choice = (os.getenv("LIGHTNING_VIDEO_ENGINE", engine_pref) or "longcat_avatar").strip().lower()
+    if engine_choice in ("longcat", "avatar", "avatar16", "longcat_avatar", "longcat_avatar_16"):
+        engine_choice = "longcat_avatar"
+        default_machine = "L40S"
+        default_image = "pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime"
+    else:
+        default_machine = "L4"
+        default_image = "pytorch/pytorch:2.5.1-cuda12.1-cudnn9-runtime"
+
+    machine_key = (os.getenv("LIGHTNING_MACHINE", machine_name or default_machine) or default_machine).strip().upper()
+    machine_obj = getattr(Machine, machine_key, getattr(Machine, default_machine, Machine.L4))
+    docker_image = os.getenv("LIGHTNING_DOCKER_IMAGE", default_image).strip() or default_image
 
     tag_clean = f"qf_{prefix}_{job_id[-8:]}_{int(time.time()) % 10000}".lower().replace("-", "_")
     batch_dir = work_dir / f"lg_in_{tag_clean}"
@@ -147,10 +179,10 @@ def _sync_run_lightning_batch(
                 "audio": aud_fname,
                 "lipsync": want_ls,
                 "prompt": str(req["prompt"]),
-                "orientation": str(req.get("orientation") or "landscape"),
-                "num_frames": int(req.get("num_frames") or 61),
-                "num_inference_steps": int(req.get("num_inference_steps") or 18),
-                "guidance_scale": float(req.get("guidance_scale") or 5.0),
+                "orientation": str(req.get("orientation") or "portrait"),
+                "num_frames": int(req.get("num_frames") or 93),
+                "num_inference_steps": int(req.get("num_inference_steps") or 8),
+                "guidance_scale": float(req.get("guidance_scale") or 1.0),
                 "seed": int(req.get("seed") or (42 + idx * 19)),
             }
         )
@@ -159,16 +191,16 @@ def _sync_run_lightning_batch(
         return {}
 
     (batch_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    remote_dir = f"lit://{org}/{teamspace}/uploads/qf_jobs/{tag_clean}"
-    remote_fs = f"/teamspace/uploads/qf_jobs/{tag_clean}"
+    remote_rel_base = f"uploads/qf_jobs/{tag_clean}"
+    remote_fs = f"/teamspace/{remote_rel_base}"
 
+    ts_obj = Teamspace(name=teamspace, org=org)
     logger.info(
-        "Uploading %d scene(s) (stage0_portraits=%d, lipsync=%d) to Lightning Drive (%s) for %s batch...",
-        len(manifest), gen_img_count, lipsync_requested, remote_dir, machine_key,
+        "Uploading %d scene(s) (stage0_cinema=%d, audio_sync=%d) to Lightning Drive (%s/%s/%s) via pure Python SDK for %s (%s)...",
+        len(manifest), gen_img_count, lipsync_requested, org, teamspace, remote_rel_base, machine_key, engine_choice,
     )
-    up = subprocess.run([lightning_cli, "cp", "-r", str(batch_dir), remote_dir], env=cli_env, capture_output=True, text=True, timeout=180)
-    if up.returncode != 0:
-        raise RuntimeError(f"Lightning upload failed (rc={up.returncode}): {(up.stderr or up.stdout)[:260]}")
+    up_cnt = _upload_batch_dir_sdk(ts_obj, batch_dir, remote_rel_base)
+    logger.info("Uploaded %d batch input file(s) via Teamspace SDK.", up_cnt)
 
     results_map: dict[str, tuple[Path, Path | None, str, bool]] = {}
     try:
@@ -178,7 +210,7 @@ def _sync_run_lightning_batch(
         if api_key:
             env_map["LIGHTNING_API_KEY"] = api_key
         job_name = tag_clean.replace("_", "-")
-        remote_out_rel = f"uploads/qf_jobs/{tag_clean}/out"
+        remote_out_rel = f"{remote_rel_base}/out"
         ls_flag = "" if (enable_lipsync and lipsync_requested > 0) else " --no-lipsync"
         cmd = (
             f"python3 {remote_fs}/animate_batch.py --job-dir {remote_fs} --out-dir /tmp/qf_out "
@@ -186,7 +218,7 @@ def _sync_run_lightning_batch(
             f"--upload-prefix {remote_out_rel} --teamspace {teamspace} --org {org}"
         )
         logger.info(
-            "Launching Lightning %s Container Job '%s' (%d scenes, stage0=%d, lipsync=%d, engine=%s, image=%s)...",
+            "Launching Lightning %s Container Job '%s' (%d scenes, stage0=%d, audio_sync=%d, engine=%s, image=%s)...",
             machine_key, job_name, len(manifest), gen_img_count, lipsync_requested, engine_choice, docker_image,
         )
         t0 = time.time()
@@ -233,7 +265,7 @@ def _sync_run_lightning_batch(
         if final_st != "Completed":
             tail = ""
             try:
-                tail = str(job.logs or "")[-800:]
+                tail = str(job.logs or "")[-1200:]
             except Exception:
                 pass
             raise RuntimeError(f"Lightning Job '{job_name}' ended with status={final_st}. Tail: {tail}")
@@ -242,7 +274,7 @@ def _sync_run_lightning_batch(
         meta_by_id: dict[str, tuple[str, bool]] = {}
         res_local = out_local_dir / "results.json"
         try:
-            job.teamspace.download_file(f"{remote_out_rel}/results.json", str(res_local))
+            ts_obj.download_file(f"{remote_out_rel}/results.json", str(res_local))
             if res_local.exists():
                 for row in json.loads(res_local.read_text(encoding="utf-8")):
                     if row.get("ok"):
@@ -260,13 +292,13 @@ def _sync_run_lightning_batch(
             if item.get("generate_image"):
                 cand_still = out_local_dir / f"{sid}_still.jpg"
                 try:
-                    job.teamspace.download_file(f"{remote_out_rel}/{sid}_still.jpg", str(cand_still))
+                    ts_obj.download_file(f"{remote_out_rel}/{sid}_still.jpg", str(cand_still))
                     if cand_still.exists() and cand_still.stat().st_size > 10_000:
                         local_still = cand_still
                 except Exception:
                     pass
             try:
-                job.teamspace.download_file(f"{remote_out_rel}/{sid}.mp4", str(local_mp4))
+                ts_obj.download_file(f"{remote_out_rel}/{sid}.mp4", str(local_mp4))
             except Exception as dl_exc:
                 logger.warning("Could not download Lightning clip %s.mp4: %s", sid, dl_exc)
                 continue
@@ -275,12 +307,33 @@ def _sync_run_lightning_batch(
                 results_map[sid] = (local_mp4, local_still, eng_lbl, is_ls)
         return results_map
     finally:
-        # Always delete temporary job files from Lightning Drive so storage stays clean!
-        try:
-            subprocess.run([lightning_cli, "rm", "-r", remote_dir], env=cli_env, capture_output=True, timeout=60)
-        except Exception:
-            pass
         shutil.rmtree(batch_dir, ignore_errors=True)
+
+
+def _trim_words(text: str, max_words: int) -> str:
+    toks = " ".join((text or "").split()).split()
+    return " ".join(toks[:max_words]).strip(" ,.-;:")
+
+
+def _extract_character_anchor(character_bible: str, speaker: str) -> str:
+    """
+    Pull the exact single-character visual anchor (age, face, hairstyle, outfit) matching `speaker`
+    from `character_bible` so the same person never changes age or clothes between scenes!
+    """
+    bible = " ".join((character_bible or "").split()).strip()
+    if not bible:
+        return ""
+    spk_clean = re.sub(r"[^a-zA-Z0-9\s]", "", (speaker or "")).strip().lower()
+    if spk_clean and spk_clean not in ("narrator", "voiceover", "announcer"):
+        tokens = [t for t in spk_clean.split() if len(t) >= 3]
+        parts = re.split(r"(?<=[.!?;])\s+(?=[A-Z][a-zA-Z\s]{1,22}:)|\n+", bible)
+        for part in parts:
+            low = part.lower()
+            if any(tok in low[:40] for tok in tokens):
+                # Strip "Name:" prefix so SDXL gets clean descriptive prose!
+                cleaned = re.sub(r"^[A-Za-z][A-Za-z\s]{0,22}:\s*", "", part).strip()
+                return _trim_words(cleaned, 18)
+    return ""
 
 
 def _build_sdxl_portrait_prompt(
@@ -292,21 +345,44 @@ def _build_sdxl_portrait_prompt(
     is_talking: bool,
 ) -> str:
     """
-    Craft a tight <=55-word SDXL RealVisXL V5.0 Lightning prompt that fits 100% INSIDE CLIP's 77-token window
-    so the character face, South Indian Tamil ethnicity, costume, and festive/story set NEVER get truncated!
+    Studio V10 Cinematography Prompt Builder (<=58 words, 100% inside RealVisXL CLIP's 77-token window!):
+    - Frames characters in lifelike MEDIUM / MEDIUM-WIDE 3/4 South Indian cinema shots (waist-up / knees-up)
+      inside deep, richly lit real-world environments with natural eye-lines toward their listener
+      (NO stiff passport mugshots staring straight into the lens, NO flat yellow bokeh walls!).
+    - Injects exact recurring wardrobe/face anchor from character_bible so outfits stay consistent across cuts!
+    - Enforces authentic Indian rupees (₹500 notes) whenever currency/cash/wallet appears (NEVER US dollars!).
     """
     sp = " ".join((scene_prompt or "").split()).strip()
-    wc = " ".join((world_cue or "").split()).strip()
-    spk = " ".join((speaker or "").split()).strip()
+    sp = re.sub(
+        r"\b(close-?up front-?facing|front-?facing portrait|looking (straight )?(at|into) (the )?camera|passport|headshot|centered clearly in the upper half)\b",
+        "",
+        sp,
+        flags=re.IGNORECASE,
+    )
+    sp = " ".join(sp.split()).strip(" ,.-")
+    if re.search(r"\b(wallet|money|cash|rupee|notes|salary|₹)\b", sp, flags=re.IGNORECASE):
+        sp = re.sub(r"\bdollars?\b|\busd\b|\bgreen bills?\b", "Indian 500 rupee notes", sp, flags=re.IGNORECASE)
+        if "rupee" not in sp.lower():
+            sp = f"{sp}, Indian 500 rupee notes"
+
+    anchor = _extract_character_anchor(character_bible, speaker)
+    wc = _trim_words(world_cue, 8)
+
     if is_talking:
-        lead = f"35mm close-up front-facing South Indian Tamil cinema portrait of {spk or 'Tamil speaker'} looking at camera, "
+        lead = "35mm cinematic medium-wide Tamil movie shot,"
+        if anchor:
+            core = f"{anchor}, {_trim_words(sp, 20)}"
+        else:
+            spk_lbl = f"South Indian Tamil {speaker}," if (speaker and speaker.lower() != "narrator") else "South Indian Tamil actor,"
+            core = f"{spk_lbl} {_trim_words(sp, 26)}"
+        tail_env = f", {wc}" if wc else ""
+        full = f"{lead} {core}{tail_env}, natural 3/4 eye-line, deep real location, natural skin"
     else:
-        lead = "35mm photorealistic South Indian Tamil cinema still, "
-    # Keep total under ~55 words (~68 tokens) so ZERO ending detail gets clipped!
-    body = sp[:190]
-    tail = f", {wc[:65]}" if wc else ""
-    words = f"{lead}{body}{tail}, natural skin, cinema bokeh".split()
-    return " ".join(words[:56])
+        lead = "35mm photorealistic South Indian Tamil live-action cinema wide shot,"
+        tail_env = f", {wc}" if wc else ""
+        full = f"{lead} {_trim_words(sp, 32)}{tail_env}, natural daylight, real environment"
+
+    return _trim_words(full, 58)
 
 
 async def animate_scenes_batch_lightning(
@@ -325,8 +401,8 @@ async def animate_scenes_batch_lightning(
     animated_videos_out: list[tuple[Path, Path]] | None = None,
 ) -> int:
     """
-    Animate up to ai_video_budget[0] scenes in ONE unattended Lightning L4 GPU Job
-    (Stage 0 RealVisXL Tamil Portraits -> Stage 1 Wan 2.2 -> Stage 2 ByteDance LatentSync-1.6 lip-sync)!
+    Studio V10: Animate up to ai_video_budget[0] scenes in ONE unattended Lightning GPU Container Job
+    (Stage 0 RealVisXL Cinema Frames -> Stage 1 LongCat-Video-Avatar-1.6 INT8 8-step full-body + exact Tamil speech sync!).
     Updates each item['img_1'], item['asset_1'], item['is_vid_1'], item['is_lipsynced_1'] in-place.
     """
     if not is_lightning_gpu_configured() or ai_video_budget[0] <= 0:
@@ -356,6 +432,7 @@ async def animate_scenes_batch_lightning(
         aud_p = it.get("audio")
         base_prompt = str(sc.get("visual_prompt_1") or sc.get("comic_prompt_1") or sc.get("visual_prompt") or "")
         speaker = str(sc.get("speaker") or "")
+        emotion = str(sc.get("emotion") or "").replace("_", " ").strip()
         img_prompt = _build_sdxl_portrait_prompt(
             scene_prompt=base_prompt,
             character_bible=character_bible,
@@ -363,16 +440,18 @@ async def animate_scenes_batch_lightning(
             world_cue=str(genre.get("visual_world_cue") or ""),
             is_talking=is_talking,
         )
-        if is_talking:
+        if is_talking or pure_animated_mode:
+            emo_hint = f"with genuine {emotion} emotion, " if emotion else ""
             motion_prompt = (
-                "Live-action 35mm South Indian Tamil cinema close-up: the character speaks expressively facing the camera "
-                "with natural blinking eyes, animated eyebrows, gentle head nods, slight hand/shoulder gestures, keeping "
-                f"full face steady, clear and front-facing in warm cinema lighting: {base_prompt[:220]}"
+                "Photorealistic 35mm South Indian Tamil live-action movie scene. "
+                f"The character speaks naturally {emo_hint}with lifelike lip synchronization, expressive eyes, eyebrows, "
+                "natural head turns, subtle shoulder and hand gestures while interacting with their real surroundings, "
+                f"gentle handheld cinema camera movement, natural film lighting: {base_prompt[:220]}"
             )
         else:
             motion_prompt = (
-                "Realistic 35mm live-action cinematic motion: natural human movement, eye blinks, expressive facial motion, "
-                "living atmosphere and smooth gentle cinema dolly glide: "
+                "Realistic 35mm live-action cinematic film scene: authentic natural human body movement, eye blinks, "
+                "living background motion, and smooth gentle cinema camera glide: "
                 f"{base_prompt[:220]}"
             )
         sid = f"{prefix}_s{idx:02d}"
@@ -386,9 +465,9 @@ async def animate_scenes_batch_lightning(
                 "lipsync": bool(enable_ls and aud_p and Path(aud_p).exists()),
                 "prompt": motion_prompt,
                 "orientation": orientation,
-                "num_frames": 61,
-                "num_inference_steps": 18,
-                "guidance_scale": 5.0,
+                "num_frames": 93,
+                "num_inference_steps": 8,
+                "guidance_scale": 1.0,
                 "seed": 42 + idx * 17,
             }
         )
@@ -407,7 +486,7 @@ async def animate_scenes_batch_lightning(
             enable_lipsync=enable_ls,
         )
     except Exception as exc:
-        msg = f"Lightning L4 batch GPU animation skipped ({str(exc)[:220]})"
+        msg = f"Lightning GPU batch animation skipped ({str(exc)[:260]})"
         logger.warning(msg)
         tracker.animation_notes.append(msg)
         return 0
@@ -432,7 +511,7 @@ async def animate_scenes_batch_lightning(
         if is_ls:
             tracker.lipsync_clips_count += 1
         ai_video_budget[0] = max(0, ai_video_budget[0] - 1)
-        ls_tag = " + TRUE TAMIL LIP-SYNC" if is_ls else ""
+        ls_tag = " + UNIFIED FULL-BODY TAMIL LIP-SYNC" if is_ls else ""
         note_s = f"Animated real live-action{ls_tag} clip #{tracker.animated_clips_count} ({reason}) via {eng_label}!"
         logger.info(note_s)
         tracker.animation_notes.append(note_s)

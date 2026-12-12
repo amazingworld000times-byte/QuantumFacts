@@ -187,9 +187,10 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
         genre_ids = {g["id"] for g in ov["genres"]}
         for required in ("tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy", "christmas_stories", "christmas_info", "pov_life_finance"):
             assert required in genre_ids, f"Missing genre: {required}"
-        assert len(ov["visual_styles"]) == 3
-        assert len(ov["episode_formats"]) == 5
-        assert any(e["id"] == "animated_short_100" for e in ov["episode_formats"])
+        assert len(ov["visual_styles"]) == 4
+        assert any(v["id"] == "animated_100" for v in ov["visual_styles"])
+        assert len(ov["episode_formats"]) == 4
+        assert not any(e["id"] == "animated_short_100" for e in ov["episode_formats"])
         assert ov["settings"]["hf_video_space"] == "zerogpu-aoti/wan2-2-fp8da-aoti-faster"
         assert ov["settings"]["hf_lipsync_space"] == "fffiloni/EchoMimic"
         assert len(ov["mixer_preview"]) == 6

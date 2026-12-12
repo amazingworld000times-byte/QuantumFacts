@@ -580,9 +580,9 @@ CINEMA_DIALOGUE_SCENE_SCHEMA = """Each scene object in "scenes" MUST contain ALL
   "skip_motion_beat": true,
   "narration": "Pure spoken Tamil dialogue ONLY for this speaking character (NO speaker name prefix like 'Judge:' inside narration! Natural colloquial Tamil with ellipses '...' for comic/emotional timing!)",
   "caption_tanglish": "Exact clean Romanized Tanglish matching narration verbatim (Latin + ₹ ONLY!)",
-  "visual_prompt_1": "Opening PHOTOREALISTIC 4K Tamil live-action cinema CLOSE-UP or MEDIUM CLOSE-UP portrait of the SPEAKING character in the exact recurring set — unobstructed front-facing or 3/4-facing full face centered clearly in the upper half of the frame looking toward camera/listener, vivid comedy/emotional expression, natural skin texture, authentic costume from character_bible (ideal for natural facial acting & lip-sync!). ZERO text, ZERO letters, ZERO watermarks!",
-  "visual_prompt_2": "SECOND distinct photorealistic live-action reverse-shot / reaction shot (e.g. wide 2-shot or close-up reaction of the listening character squinting in shock or laughing). ZERO text, ZERO watermarks!",
-  "visual_prompt_3": "Optional THIRD distinct camera angle in the same scene (e.g. dramatic over-the-shoulder or prop close-up like wooden gavel / Christmas glowing star / clue). ZERO text!",
+  "visual_prompt_1": "Opening PHOTOREALISTIC 35mm Tamil live-action movie MEDIUM or MEDIUM-WIDE 3/4 shot (waist-up / knees-up, NEVER a stiff passport mugshot staring straight into the camera!) of the SPEAKING character in a rich, deep real-world South Indian environment (driveway, veranda, wood-paneled courtroom, tea shop, festive street) with natural eye-line looking toward their conversation partner, authentic recurring outfit from character_bible, real props (use Indian ₹500 rupee notes if cash appears — NEVER US dollars!), natural hand gesture & genuine emotion. ZERO text, ZERO letters, ZERO watermarks!",
+  "visual_prompt_2": "SECOND distinct photorealistic live-action reverse-shot / 2-shot reaction (listening partner reacting in shock, amusement, or warmth in the same deep location). ZERO text, ZERO watermarks!",
+  "visual_prompt_3": "Optional THIRD distinct camera angle in the same scene (e.g. dramatic over-the-shoulder or prop close-up like wooden gavel / Christmas glowing star / Indian rupee wallet). ZERO text!",
   "metric_label": "Optional tiny upper-right role badge in English/Latin ONLY (e.g. JUDGE SUNDARAM or CASE FILE) or empty string",
   "metric_value": "",
   "rule_tag": "",
@@ -707,17 +707,17 @@ Return ONLY valid JSON:
             meta_src = await _call_llm_json(p_focus, config)
             long_scenes = list(meta_src.get("scenes") or [])
 
-    # Punchy 7-scene (~35-45s) Vertical Short (fast 3.5-5.5s alternating close-up talking cuts like viral Tamil AI comedy Shorts!)
+    # Punchy 7-scene (~30-42s) Vertical Short (fast 3.5-5.0s alternating cinematic medium-wide 3/4 shots like viral Tamil AI comedy Shorts!)
     short_scenes: list[dict[str, Any]] = []
     if mode in ("short", "both"):
-        short_prompt = f"""Write a super-punchy 40-second vertical Tamil Comedy Short (EXACTLY 7 fast scenes, STRICTLY 7-11 spoken Tamil words EACH = ~3.5-5.0 seconds per turn! NEVER write long speeches!) with snappy shot/reverse-shot close-up banter between characters and a killer twist punchline!
+        short_prompt = f"""Write a super-punchy 30-second vertical Tamil Comedy Short (EXACTLY 7 fast scenes, STRICTLY 5-8 spoken Tamil words EACH = ~2.8-3.7 seconds per turn! NEVER write long speeches!) with snappy live-action shot/reverse-shot banter in rich real South Indian locations (medium-wide 3/4 shots with natural eye-lines & real props, NEVER passport mugshots!) and a killer twist punchline!
 TOPIC: {story.title}
 PREMISE: {story.summary}
 {continuity}
 {comedy_rules}
 {lang_guide}
 
-Structure of the 7 snappy scenes (EVERY scene MUST be a tight 1-line dialogue of 7-11 words with ONE clear front-facing close-up speaking character!):
+Structure of the 7 snappy scenes (EVERY scene MUST be a tight 1-line dialogue of 5-8 words in a realistic medium-wide 3/4 movie shot with natural eye-line & consistent outfit from character_bible!):
 - Scene 1: Instant hilarious accusation/problem hook (0.0s)!
 - Scenes 2-5: Rapid-fire back-and-forth wordplay exchanges switching speakers EVERY scene (Speaker A -> Speaker B -> Speaker A -> Speaker B)!
 - Scene 6: The UNEXPECTED TWIST PUNCHLINE (sfx_cue='gavel' or 'rimshot')!
@@ -863,7 +863,7 @@ Return ONLY valid JSON:
 
     short_scenes: list[dict[str, Any]] = []
     if mode in ("short", "both"):
-        sp = f"""Write a COMPLETE, deeply moving/gripping 42-second vertical Tamil Short (EXACTLY 7 cinematic scenes, STRICTLY 8-12 spoken Tamil words EACH = ~4.0-5.5 seconds per shot! NEVER write long paragraphs!) with multi-speaker close-up dialogue portraits (EVERY scene MUST describe ONE specific South Indian Tamil character in a clear front-facing close-up portrait in the same village/story set — ideal for true audio lip-sync!) and a complete unforgettable ending!
+        sp = f"""Write a COMPLETE, deeply moving/gripping 32-second vertical Tamil Short (EXACTLY 7 cinematic scenes, STRICTLY 5-8 spoken Tamil words EACH = ~2.8-3.7 seconds per shot! NEVER write long paragraphs!) filmed as authentic 35mm medium-wide 3/4 movie shots in ONE consistent South Indian location (characters keeping identical outfits from character_bible, natural eye-lines toward each other, holding real props like Indian ₹500 rupee notes or glowing paper Christmas star — NEVER passport mugshots staring at camera, NEVER US dollars!) with a complete unforgettable ending!
 TOPIC: {story.title}
 PREMISE: {story.summary}
 {continuity}
