@@ -95,17 +95,28 @@ def transliterate_tamil_to_tanglish(text: str) -> str:
     return cleaned
 
 
-def _clean_card_field(val: str) -> tuple[str, bool]:
-    """Ensure ANY text rendered by Pillow contains ONLY crisp drawable Latin/Tanglish + digits + ₹."""
+def _clean_card_field(val: str, max_chars: int = 0) -> tuple[str, bool]:
+    """Ensure ANY text rendered by Pillow contains ONLY crisp drawable Latin/Tanglish + digits + ₹ with NO dangling trailing '&' or mid-word chops!"""
     if not val:
         return "", False
     changed = False
-    cur = val
+    cur = " ".join(str(val).split()).strip()
     if _has_tamil_in_card_text(cur):
         cur = transliterate_tamil_to_tanglish(cur)
         changed = True
     if find_missing_glyphs(cur):
         cur = sanitize_drawable_text(cur)
+        changed = True
+    if max_chars > 0 and len(cur) > max_chars:
+        cut = cur[:max_chars]
+        if " " in cut and len(cur) > max_chars and cur[max_chars] != " ":
+            cut = cut.rsplit(" ", 1)[0]
+        cur = cut.strip()
+        changed = True
+    # Strip any dangling trailing connector/symbol left over from short labels (e.g. "Real History &" -> "Real History")
+    cleaned_tail = re.sub(r"(\s*(&|\+|-|—|–|/|:|,|;|\band\b|\bor\b)\s*)+$", "", cur, flags=re.IGNORECASE).strip()
+    if cleaned_tail and cleaned_tail != cur:
+        cur = cleaned_tail
         changed = True
     return cur, changed
 
@@ -229,12 +240,12 @@ def audit_and_fix_storyboard(storyboard: dict[str, Any], *, is_short: bool = Fal
                 )
                 notes.append(f"Scene {idx} {pk}: replaced US dollar bills with Indian 500 rupee notes")
 
-        for fk in ("caption_tanglish", "metric_label", "metric_value", "rule_tag", "rule_text"):
+        for fk, lim in (("caption_tanglish", 0), ("metric_label", 34), ("metric_value", 26), ("rule_tag", 26), ("rule_text", 84)):
             val = str(sc.get(fk) or "")
-            fixed, chg = _clean_card_field(val)
+            fixed, chg = _clean_card_field(val, max_chars=lim)
             if chg:
                 sc[fk] = fixed
-                notes.append(f"Scene {idx} {fk}: normalized Tamil/missing glyph to crisp Tanglish/ASCII")
+                notes.append(f"Scene {idx} {fk}: normalized Tamil/missing glyph/tail to crisp Tanglish/ASCII")
 
         mb = sc.get("motion_beat")
         if isinstance(mb, dict):
@@ -418,11 +429,12 @@ async def ai_audit_and_repair_storyboard(
             nar = str(sc.get("narration") or "").strip()
             tan = str(sc.get("caption_tanglish") or "").strip()
             vp1 = str(sc.get("visual_prompt_1") or sc.get("visual_prompt") or "").strip()
+            # NEVER truncate narration or tanglish in the audit digest (truncating causes false 'cuts off mid-sentence' errors!)
             scene_digest_lines.append(
                 f"Scene {idx} [speaker={spk}, words={len(nar.split())}]:\n"
                 f"  narration_ta: {nar}\n"
-                f"  tanglish: {tan[:160]}\n"
-                f"  visual_prompt_1: {vp1[:180]}"
+                f"  tanglish: {tan}\n"
+                f"  visual_prompt_1: {vp1[:280]}"
             )
         digest = "\n".join(scene_digest_lines)
 
@@ -437,13 +449,13 @@ CHARACTER BIBLE: {character_bible[:350]}
 COMPLETE SCREENPLAY:
 {digest}
 
-STRICT END-TO-END QUALITY CRITERIA (FAIL if ANY critical flaw exists):
+STRICT END-TO-END QUALITY CRITERIA (FAIL ONLY if a REAL critical flaw exists):
 1. COMPLETE NARRATIVE ARC & CONCLUSION: Does the story flow cleanly from Hook -> Development -> Climax/Twist -> SATISFYING CONCLUSION?
    - For comedy_skit: The final scene (or climax + final scene) MUST deliver a clear twist verdict / punchline / closing reaction so the skit feels complete and funny (do NOT fail if the final scene cleanly delivers the verdict & punchline in 1 crisp closing line!).
    - For story_drama: MUST resolve the conflict/miracle/mystery cleanly with an emotional or shocking complete ending!
    - For pov_narrative / documentary_info: MUST deliver a clear final verdict, takeaway lesson, or complete closing summary (NEVER stop mid-explanation!).
-2. ZERO ABRUPT NARRATION: Every single scene MUST be complete, natural spoken Tamil sentences — NO mid-sentence cutoffs, NO sudden unexplained jumps, NO repeated scenes.
-3. VISUAL-STORY ALIGNMENT: Every scene's visual_prompt_1 MUST depict the exact action/character/setting being spoken about (authentic South Indian setting & Indian ₹500 notes if money appears, NEVER US dollar bills or off-topic scenes).
+2. ZERO ABRUPT NARRATION: Judge narration completeness on `narration_ta` (the spoken Tamil script!). Every scene MUST be complete natural spoken Tamil sentences — NO mid-sentence cutoffs, NO sudden unexplained jumps, NO verbatim duplicate scenes.
+3. VISUAL-STORY ALIGNMENT: Every scene's visual_prompt_1 MUST depict the action/character/setting being spoken about (authentic South Indian setting & Indian ₹500 notes if money appears, NEVER US dollar bills or totally off-topic scenes).
 
 Return ONLY valid JSON:
 {{
@@ -1136,7 +1148,7 @@ async def ai_audit_rendered_video_frames(
         if s_num in pure_set:
             sample_specs = ((f"S{s_num}_VISUAL", 0.25), (f"S{s_num}_MID", 0.72))
         else:
-            sample_specs = ((f"S{s_num}_VISUAL", 0.20), (f"S{s_num}_CHART", 0.74))
+            sample_specs = ((f"S{s_num}_VISUAL", 0.18), (f"S{s_num}_LATE", 0.82))
         for sub_lbl, frac in sample_specs:
             t_sample = max(0.2, t0 + dur * frac)
             f_out = work_dir / f"qa_frame_{sub_lbl}.jpg"
@@ -1205,19 +1217,22 @@ async def ai_audit_rendered_video_frames(
                     nar_lines = "\nSPOKEN SCENE CONTEXT:\n" + "\n".join(n_items) + "\n"
 
             prompt = f"""You are a senior YouTube Quality Gate Engineer performing FINAL PRE-UPLOAD INSPECTION on rendered video frames + thumbnail ({labels_str}).{nar_lines}
-NOTE: Tiles labeled '*_CHART' intentionally display a centered dark translucent info/chart card over a blurred background — that is normal design, NOT face covering!
-Inspect EVERY tile strictly and flag ONLY REAL CRITICAL flaws that would hurt viewer quality:
-1. TOFU / BROKEN TEXT / GIBBERISH: Empty missing-font boxes ('□□□'), garbled/alien AI text, or stock watermarks in graphics, overlays, or captions.
-2. CAPTION / OVERLAY GRAPHICS ERROR: Headline, badge, or bottom subtitle text cut off past the left/right frame edge, unreadable collision, or badly corrupted graphic overlay.
+IMPORTANT STUDIO DESIGN RULES (DO NOT FALSE-FLAG THESE!):
+- LIVE KARAOKE TANGLISH SUBTITLES ARE INTENTIONAL: Bottom white subtitles are live voice-synced Shorts/YouTube captions that intentionally show ONLY 1–4 spoken Tanglish words at a time (e.g. 'Yesu piranthara?', 'illa vaal', 'Christmas', 'pagirnthukollum oru') floating near the lower third below the scene or info card! NEVER flag a 1–4 word live subtitle chunk as "incomplete", "orphaned", "cut off mid-sentence", "floating", or "language mismatch"!
+- ENGLISH/TANGLISH UI CARDS ARE INTENTIONAL: Info cards, rule cards, badges, and thumbnails intentionally use crisp English or Tanglish text — NEVER flag English/Tanglish card text as a language mismatch!
+- '*_LATE' tiles may show EITHER a clean live-action cinema scene OR a centered dark translucent info/question/rule/chart card over a blurred background — BOTH are 100% normal design, NOT face covering and NOT missing a chart!
+Inspect EVERY tile strictly and flag ONLY REAL CRITICAL flaws that would visibly hurt viewer quality:
+1. TOFU / BROKEN UI OVERLAY / HALLUCINATED SUBTITLES: Empty missing-font boxes ('□□□'), garbled alien gibberish inside rendered UI cards/headlines or AI-hallucinated nonsense text burned into video clips, or prominent stock watermarks. (Do NOT fail a crisp cinema frame merely for tiny out-of-focus background props, and NEVER flag valid Tanglish subtitle chunks!)
+2. CLIPPED / COLLIDING GRAPHICS: A card headline, badge, thumbnail title, or subtitle literally sliced off past the left/right screen edge or overlapping illegibly on top of another UI box.
 3. WRONG CHART POLARITY: Comparison chart where an Expense/Cost/EMI bar is green instead of red, or savings/profit bar is inverted.
-4. SEVERE VISUAL / FACE / PROP CORRUPTION: On '*_VISUAL', '*_MID', or 'THUMBNAIL' tiles — grotesque melted/deformed face, smeared 2D mouth patch, extra limbs, blank/corrupt frame, US dollar bills shown for Indian ₹ rupees, or a completely absurd off-topic image (e.g., screenshot, slide, toy, unrelated skyline) contradicting the spoken scene.
+4. SEVERE VISUAL / FACE / PROP CORRUPTION: On '*_VISUAL', '*_MID', '*_LATE', or 'THUMBNAIL' tiles — grotesque melted/deformed face, smeared 2D mouth patch, extra limbs, blank/corrupt frame, US dollar bills shown for Indian ₹ rupees, or a completely absurd off-topic image (e.g., web browser screenshot, receipt, toy figurine) contradicting the spoken scene.
 
 Return ONLY valid JSON:
 {{
   "overall_pass": true,
   "issues": [
     {{
-      "label": "<exact label like S2_VISUAL, S3_CHART, or THUMBNAIL>",
+      "label": "<exact label like S2_VISUAL, S3_LATE, or THUMBNAIL>",
       "severity": "critical|minor",
       "defect_type": "tofu|clip|polarity|face|corrupt|mismatch|watermark",
       "defect": "concise description of the critical flaw",

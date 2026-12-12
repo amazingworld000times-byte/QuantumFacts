@@ -708,12 +708,19 @@ async def _render_comic_sequence_with_qa(
     panel_meta: dict[int, dict[str, Any]] = {}
     acq_sem = asyncio.Semaphore(4)
 
-    use_lightning_batch = bool(is_lightning_gpu_configured() and ai_video_budget[0] > 0)
-    per_shot_budget = [0] if use_lightning_batch else ai_video_budget
     genre_kind = get_genre(config.get("content_mode", "pov_life_finance")).get("pipeline_kind", "")
-    # Studio V9.1: When Lightning L4 is active for 100% Animated Shorts or Comedy/Story genres,
-    # generate 100% consistent Tamil cinema close-up portraits DIRECTLY on L4 Stage 0 (RealVisXL V5.0 Lightning)
-    # — completely bypassing Cloudflare 10k-neuron limits and random StockSnap photos!
+    vis_style = str(config.get("visual_style") or "realistic_cinema")
+    force_lg_all = os.getenv("FORCE_LIGHTNING_ALL_GENRES", "").strip().lower() in ("1", "true", "yes")
+    # Protect free Lightning L40S credits: use LongCat-Avatar-1.6 ONLY for 100% Animated Cinema, Lip-Sync mode,
+    # or talking multi-speaker Comedy/Drama genres! Non-talking documentaries use $0.00 4K FLUX + HD stock video!
+    want_lightning_here = bool(
+        pure_animated_mode
+        or vis_style == "realistic_lipsync"
+        or genre_kind in ("comedy_skit", "story_drama")
+        or force_lg_all
+    )
+    use_lightning_batch = bool(is_lightning_gpu_configured() and ai_video_budget[0] > 0 and want_lightning_here)
+    per_shot_budget = [0] if use_lightning_batch else ai_video_budget
     gpu_direct_gen = bool(use_lightning_batch and (pure_animated_mode or genre_kind in ("comedy_skit", "story_drama")))
 
     async def _acquire_for_item(item: dict[str, Any]) -> None:
@@ -1007,9 +1014,8 @@ async def _render_comic_sequence_with_qa(
         item["is_vid_1"] = False
         item["is_lipsynced_1"] = False
 
-    # GATE 3 (Step C3): Pre-Assembly Media Graphics Integrity Check (catches corrupt/blank/frozen clips + audits Stage 0 GPU stills!)
-    pre_gpu_vision_list: list[tuple[int, Path]] = []
-    pre_gpu_topics: dict[int, str] = {}
+    # GATE 3 (Step C3): Fast Pre-Assembly Deterministic Media Integrity Check (catches corrupt/blank/frozen clips at $0.00!)
+    # Avoids launching wasteful extra L40S containers for subjective Vision nitpicks (Final QA Step E audits all rendered frames!).
     broken_pre_items: list[tuple[dict[str, Any], str]] = []
     for item in active_items:
         a1 = item.get("asset_1")
@@ -1022,73 +1028,31 @@ async def _render_comic_sequence_with_qa(
         )
         if not ok_m:
             broken_pre_items.append((item, msg_m))
-        elif gpu_direct_gen and item.get("img_1") and Path(item["img_1"]).exists():
-            # Also AI-Vision audit Stage 0 GPU stills (which intentionally bypassed Step C!)
-            pid_g = int(item["idx"]) * 10 + 1
-            pre_gpu_vision_list.append((pid_g, Path(item["img_1"])))
-            pre_gpu_topics[pid_g] = str(item["sc"].get("visual_prompt_1") or item["sc"].get("narration") or "")[:120]
-
-    if pre_gpu_vision_list:
-        gpu_verdicts = await ai_audit_comic_panels(
-            pre_gpu_vision_list, work_dir, gemini_model=gemini_model, panel_topics=pre_gpu_topics
-        )
-        for pid_g, v_info in gpu_verdicts.items():
-            if not v_info.get("pass", True):
-                s_idx_g = pid_g // 10
-                m_it = next((it for it in active_items if it["idx"] == s_idx_g), None)
-                if m_it and not any(x[0]["idx"] == s_idx_g for x in broken_pre_items):
-                    broken_pre_items.append((m_it, f"GPU Vision defect: {v_info.get('defect', '')} | fix: {v_info.get('fix_hint', '')}"))
 
     if broken_pre_items:
         note(
-            f"Pre-Assembly Graphics QA flagged {len(broken_pre_items)} scene(s) for surgical redo: "
+            f"Pre-Assembly Graphics QA caught {len(broken_pre_items)} corrupt/frozen asset(s) — repairing locally: "
             + ", ".join(f"S{it['idx']}({rsn[:55]})" for it, rsn in broken_pre_items)
         )
-        gpu_redo_items: list[dict[str, Any]] = []
-        for bad_it, rsn in broken_pre_items:
-            fix_hint = rsn.split("fix:")[-1].strip() if "fix:" in rsn else "clean photorealistic 35mm South Indian cinema shot, zero artifacts"
+        for bad_it, _rsn in broken_pre_items:
             orig_vp = str(bad_it["sc"].get("visual_prompt_1") or story.title)
-            bad_it["sc"]["visual_prompt_1"] = f"{orig_vp}. FIX: {fix_hint[:90]}"
-            bad_it["redo_seed_offset"] = int(bad_it.get("redo_seed_offset") or 0) + 503
-            if use_lightning_batch and (bad_it.get("is_vid_1") or bad_it.get("needs_l4_stage0") or pure_animated_mode):
+            fresh = await acquire_realistic_scene_image(
+                scene_prompt=f"{orig_vp}, crisp well-lit 35mm South Indian cinema scene",
+                character_bible=character_bible,
+                stock_query=str(bad_it["sc"].get("stock_query_1") or "south indian cinema scene"),
+                out_path=work_dir / f"preqa_redo_{prefix}_{bad_it['idx']:02d}.jpg",
+                tracker=tracker,
+                image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
+                fallback_urls=story.image_urls,
+                orientation=orientation,
+                visual_style=config.get("visual_style", "realistic_cinema"),
+                content_mode=config.get("content_mode", "pov_life_finance"),
+            )
+            if fresh and fresh.exists():
+                bad_it["asset_1"] = fresh
+                bad_it["img_1"] = fresh
                 bad_it["is_vid_1"] = False
                 bad_it["is_lipsynced_1"] = False
-                bad_it["needs_l4_stage0"] = True
-                gpu_redo_items.append(bad_it)
-            else:
-                fresh = await acquire_realistic_scene_image(
-                    scene_prompt=bad_it["sc"]["visual_prompt_1"],
-                    character_bible=character_bible,
-                    stock_query=str(bad_it["sc"].get("stock_query_1") or "south indian cinema scene"),
-                    out_path=work_dir / f"preqa_redo_{prefix}_{bad_it['idx']:02d}.jpg",
-                    tracker=tracker,
-                    image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
-                    fallback_urls=story.image_urls,
-                    orientation=orientation,
-                    visual_style=config.get("visual_style", "realistic_cinema"),
-                    content_mode=config.get("content_mode", "pov_life_finance"),
-                )
-                if fresh and fresh.exists():
-                    bad_it["asset_1"] = fresh
-                    bad_it["img_1"] = fresh
-                    bad_it["is_vid_1"] = False
-                    bad_it["is_lipsynced_1"] = False
-        if gpu_redo_items:
-            note(f"Surgically re-rendering ONLY {len(gpu_redo_items)} flawed GPU scene(s) ({[it['idx'] for it in gpu_redo_items]}) on Lightning L40S...")
-            await animate_scenes_batch_lightning(
-                job_id=f"{job_id}_r0",
-                prefix=f"{prefix}r0",
-                active_items=gpu_redo_items,
-                work_dir=work_dir,
-                config=config,
-                tracker=tracker,
-                ai_video_budget=[len(gpu_redo_items)],
-                orientation=orientation,
-                pure_animated_mode=pure_animated_mode,
-                character_bible=character_bible,
-                generate_images_on_gpu=True,
-                animated_videos_out=animated_videos_out,
-            )
 
     # Build verified stills pool ONLY AFTER Step C & C3 auto-redo so thumbnails NEVER receive a rejected pre-redo image!
     all_visual_stills: list[Path] = []
@@ -1234,13 +1198,12 @@ async def _render_comic_sequence_with_qa(
             note(f"PRE-UPLOAD RENDER GATE STILL FLAGGED after {max_qa_passes} passes: {crit_errs}")
             break
 
-        # SURGICAL REDO: Repair ONLY the flagged scene(s) based on exact defect type + Vision fix_hint, then re-test!
+        # SURGICAL REDO (fast local repairs — zero wasteful extra L40S container launches!):
         defects_map = frame_qa.get("scene_defects") or {}
         hints_map = frame_qa.get("scene_fix_hints") or {}
-        gpu_redo_pass: list[dict[str, Any]] = []
         scenes_to_rerender: list[dict[str, Any]] = []
 
-        # If stream/ending failed without specific failed_scenes, re-render the last scene (or all scenes if corrupt)
+        # If stream/ending failed without specific failed_scenes, re-render the last scene cleanly
         if not failed and not stream_ok and active_items:
             failed = [active_items[-1]["idx"]]
 
@@ -1252,49 +1215,77 @@ async def _render_comic_sequence_with_qa(
             fhint = hints_map.get(bad_idx, "photorealistic 35mm South Indian cinema shot, clean crisp details, zero artifacts")
             note(f"Pass {qa_pass} -> Surgically redoing Scene {bad_idx} (defects={dtypes}, hint='{fhint[:70]}')...")
             qa_report["redone_scenes"].append(bad_idx)
+
+            # Clear overlay pill/rule fields on any text/tofu/clip/badge defect so broken text cards NEVER persist!
             match["sc"]["rule_tag"] = ""
             match["sc"]["rule_text"] = ""
+            hint_low = fhint.lower()
+            is_overlay_or_text_issue = (
+                any(d in dtypes for d in ("tofu", "clip"))
+                or any(k in hint_low for k in ("badge", "icon", "rupee", "card", "text", "overlay", "ampersand", "subtitle", "caption"))
+            )
+            if is_overlay_or_text_issue:
+                match["sc"]["metric_label"] = ""
+                match["sc"]["metric_value"] = ""
+                audit_and_fix_storyboard({"scenes": [match["sc"]]}, is_short=False)
 
-            severe_visual_defect = any(d in dtypes for d in ("corrupt", "face", "mismatch", "watermark", "duplicate"))
+            is_gpu_scene = bool(match.get("is_lipsynced_1") or (match.get("is_vid_1") and (pure_animated_mode or use_lightning_batch)))
+            # Fast $0.00 surgical bottom-16%-crop fix if a GPU video clip itself had hallucinated bottom gibberish text!
+            if is_gpu_scene and "tofu" in dtypes and match.get("asset_1") and Path(match["asset_1"]).exists():
+                src_v = Path(match["asset_1"])
+                cropped_v = work_dir / f"qa_crop_p{qa_pass}_{prefix}_{bad_idx}.mp4"
+                try:
+                    subprocess.run(
+                        [
+                            "ffmpeg", "-y", "-i", str(src_v),
+                            "-vf", "crop=iw*0.86:ih*0.83:(iw-ow)/2:0,scale=iw:ih:flags=lanczos",
+                            "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p",
+                            "-c:a", "copy",
+                            str(cropped_v),
+                        ],
+                        check=True,
+                        capture_output=True,
+                        timeout=60,
+                    )
+                    if cropped_v.exists() and cropped_v.stat().st_size > 25_000:
+                        match["asset_1"] = cropped_v
+                        note(f"  Applied $0.00 bottom-text crop repair to GPU clip Scene {bad_idx}!")
+                except Exception as cr_exc:
+                    note(f"  Bottom-crop fallback note for Scene {bad_idx}: {str(cr_exc)[:90]}")
+
+            severe_visual_defect = any(d in dtypes for d in ("corrupt", "face", "mismatch", "watermark", "duplicate")) and not is_overlay_or_text_issue
             if severe_visual_defect:
                 orig_vp = str(match["sc"].get("visual_prompt_1") or story.title)
-                match["sc"]["visual_prompt_1"] = f"{orig_vp}. FIX: {fhint[:95]}"
-                match["redo_seed_offset"] = int(match.get("redo_seed_offset") or 0) + (qa_pass * 777)
-
-            # Case 1: Lightning GPU animated scene with a severe visual defect -> surgically re-animate ONLY THIS 1 SCENE!
-            is_gpu_scene = bool(match.get("is_lipsynced_1") or (match.get("is_vid_1") and (pure_animated_mode or use_lightning_batch)))
-            if is_gpu_scene and severe_visual_defect and use_lightning_batch:
-                match["is_vid_1"] = False
-                match["is_lipsynced_1"] = False
-                match["needs_l4_stage0"] = True
-                gpu_redo_pass.append(match)
-            else:
+                match["sc"]["visual_prompt_1"] = (
+                    f"{orig_vp}. FIX: {fhint[:95]}. "
+                    "Pure photorealistic 35mm cinema photography with ZERO open books, ZERO written pages, ZERO printed text, ZERO signs."
+                )
                 for v_slot, a_slot, i_slot, sq_k in (
                     ("is_vid_1", "asset_1", "img_1", "stock_query_1"),
                     ("is_vid_2", "asset_2", "img_2", "stock_query_2"),
                     ("is_vid_3", "asset_3", "img_3", "stock_query_1"),
                 ):
-                    if a_slot == "asset_1" and is_gpu_scene:
+                    # Preserve passing LongCat lip-sync videos unless face/corrupt/watermark actually broke them!
+                    if a_slot == "asset_1" and is_gpu_scene and not any(d in dtypes for d in ("corrupt", "face", "watermark")):
                         continue
-                    if match.get(v_slot) or severe_visual_defect or ("clip" in dtypes):
-                        fresh = await acquire_realistic_scene_image(
-                            scene_prompt=str(match["sc"].get("visual_prompt_1") or story.title),
-                            character_bible=character_bible,
-                            stock_query=str(match["sc"].get(sq_k) or "south indian cinema scene"),
-                            out_path=work_dir / f"qa_heal_p{qa_pass}_{prefix}_{bad_idx}_{a_slot}.jpg",
-                            tracker=tracker,
-                            image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
-                            fallback_urls=story.image_urls,
-                            orientation=orientation,
-                            visual_style=config.get("visual_style", "realistic_cinema"),
-                            content_mode=config.get("content_mode", "pov_life_finance"),
-                        )
-                        if fresh and fresh.exists():
-                            match[a_slot] = fresh
-                            match[i_slot] = fresh
-                            match[v_slot] = False
-                            if a_slot == "asset_1":
-                                match["is_lipsynced_1"] = False
+                    fresh = await acquire_realistic_scene_image(
+                        scene_prompt=str(match["sc"].get("visual_prompt_1") or story.title),
+                        character_bible=character_bible,
+                        stock_query=str(match["sc"].get(sq_k) or "south indian cinema scene"),
+                        out_path=work_dir / f"qa_heal_p{qa_pass}_{prefix}_{bad_idx}_{a_slot}.jpg",
+                        tracker=tracker,
+                        image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
+                        fallback_urls=story.image_urls,
+                        orientation=orientation,
+                        visual_style=config.get("visual_style", "realistic_cinema"),
+                        content_mode=config.get("content_mode", "pov_life_finance"),
+                    )
+                    if fresh and fresh.exists():
+                        match[a_slot] = fresh
+                        match[i_slot] = fresh
+                        match[v_slot] = False
+                        if a_slot == "asset_1":
+                            match["is_lipsynced_1"] = False
 
             mb = match["sc"].get("motion_beat")
             if isinstance(mb, dict):
@@ -1303,35 +1294,13 @@ async def _render_comic_sequence_with_qa(
                     mb["right_color"] = "#10b981"
                 if "face" in dtypes:
                     match["img_1_card_bg"] = None
-                if "tofu" in dtypes or "clip" in dtypes:
+                if is_overlay_or_text_issue:
                     audit_and_fix_storyboard({"scenes": [match["sc"]]}, is_short=False)
+                    # On Pass 2, if a chart/rule card still has broken text, remove the problematic motion_beat cleanly!
+                    if qa_pass >= 2 and any(d in dtypes for d in ("tofu", "corrupt")):
+                        match["sc"]["motion_beat"] = None
+                        match["sc"]["skip_motion_beat"] = True
             scenes_to_rerender.append(match)
-
-        # If 100% AI-Animated mode had 0 GPU clips on first attempt, retry Lightning GPU batch cleanly once!
-        if not anim_ok and use_lightning_batch and not gpu_redo_pass:
-            note(f"Retrying Lightning GPU batch for {prefix} (0 animated clips on pass {qa_pass})...")
-            gpu_redo_pass.extend(active_items)
-            for it_g in active_items:
-                it_g["is_vid_1"] = False
-                it_g["needs_l4_stage0"] = True
-                if it_g not in scenes_to_rerender:
-                    scenes_to_rerender.append(it_g)
-
-        if gpu_redo_pass:
-            await animate_scenes_batch_lightning(
-                job_id=f"{job_id}_p{qa_pass}",
-                prefix=f"{prefix}p{qa_pass}",
-                active_items=gpu_redo_pass,
-                work_dir=work_dir,
-                config=config,
-                tracker=tracker,
-                ai_video_budget=[len(gpu_redo_pass)],
-                orientation=orientation,
-                pure_animated_mode=pure_animated_mode,
-                character_bible=character_bible,
-                generate_images_on_gpu=True,
-                animated_videos_out=animated_videos_out,
-            )
 
         for match in scenes_to_rerender:
             re_p, re_d = await _render_single_scene_clip(
@@ -1521,6 +1490,25 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             f"{len(short_scenes)} short scenes (0 missing glyphs, ZERO anchor images)."
         )
 
+        # FAIL FAST AFTER GATE 1: Never burn TTS/GPU minutes if Story & Conclusion QA failed all 3 repair rounds!
+        failed_story_gates = [
+            f"{sk}: {'; '.join(sr.get('issues') or ['incomplete arc'])}"
+            for sk, sr in story_qa_reports.items()
+            if not sr.get("passed", False)
+        ]
+        if strict_qa and not dry_run and failed_story_gates:
+            preview_dir = BASE_DIR / "preview_artifacts"
+            preview_dir.mkdir(parents=True, exist_ok=True)
+            (preview_dir / "storyboard.json").write_text(json.dumps(storyboard, ensure_ascii=False, indent=2), encoding="utf-8")
+            (preview_dir / "qa_report.json").write_text(
+                json.dumps({"passed": False, "stage": "story_gate", "story_qa": story_qa_reports, "gate_failures": failed_story_gates}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            raise RuntimeError(
+                "PRE-UPLOAD QUALITY GATE BLOCKED YOUTUBE UPLOAD (fail-fast after Gate 1 Story/Conclusion QA — "
+                "zero GPU credits wasted): " + " | ".join(failed_story_gates)
+            )
+
         if is_pure_animated:
             # 100% AI-Animated Visual Style: EVERY scene is real moving LongCat-Avatar-1.6 video (zero slides/cards!)
             if len(short_scenes) > 7:
@@ -1636,7 +1624,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
         thumb_msg = ""
         for th_try in range(1, 3):
             if th_try == 1:
-                hl = storyboard.get("thumbnail_headline", story.title[:36])
+                hl = storyboard.get("thumbnail_headline") or story.title
                 lb = storyboard.get("thumbnail_left_badge", "")
                 rb = storyboard.get("thumbnail_right_badge", "")
                 lc, rc = left_comic, right_comic

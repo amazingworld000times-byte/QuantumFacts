@@ -281,8 +281,8 @@ def test_4_pre_upload_gate_blocks_youtube_on_unfixed_flaw():
         qa_json = BASE_DIR / "preview_artifacts" / "qa_report.json"
         assert qa_json.exists(), "qa_report.json was not staged for inspection!"
         rep = json.loads(qa_json.read_text(encoding="utf-8"))
-        assert rep["passed"] is False and len(rep["gate_failures"]) >= 2
-        print(f"[PASS 4] Pre-Upload Quality Gate STRICTLY BLOCKED YouTube upload (upload calls=0, failures={len(rep['gate_failures'])}, qa_report.json staged)!")
+        assert rep["passed"] is False and len(rep["gate_failures"]) >= 1
+        print(f"[PASS 4] Pre-Upload Quality Gate STRICTLY BLOCKED YouTube upload (fail-fast after Gate 1, upload calls=0, failures={len(rep['gate_failures'])}, qa_report.json staged)!")
 
 
 def test_5_full_end_to_end_dry_run_passes_all_gates():

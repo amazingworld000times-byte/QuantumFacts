@@ -385,6 +385,23 @@ def _build_sdxl_portrait_prompt(
     return _trim_words(full, 58)
 
 
+def _is_foreground_speaker(speaker: str, scene_prompt: str, is_talking_genre: bool) -> bool:
+    """
+    LongCat-Video-Avatar-1.6 MUST receive real speech audio ONLY when a foreground speaking actor is on screen!
+    Feeding speech audio to wide street/scenic 'Narrator' shots with no foreground face causes the model to
+    hallucinate garbled white subtitles at the bottom of the frame.
+    """
+    if not is_talking_genre:
+        return False
+    spk = " ".join((speaker or "").split()).strip().lower()
+    if spk in ("", "narrator", "voiceover", "voice-over", "announcer", "storyteller", "none"):
+        return False
+    low_p = (scene_prompt or "").lower()
+    if re.search(r"\b(wide aerial|empty street|establishing skyline|crowd walking away|deserted road|aerial view|landscape vista)\b", low_p):
+        return False
+    return True
+
+
 async def animate_scenes_batch_lightning(
     *,
     job_id: str,
@@ -433,26 +450,27 @@ async def animate_scenes_batch_lightning(
         base_prompt = str(sc.get("visual_prompt_1") or sc.get("comic_prompt_1") or sc.get("visual_prompt") or "")
         speaker = str(sc.get("speaker") or "")
         emotion = str(sc.get("emotion") or "").replace("_", " ").strip()
+        scene_has_speaker = _is_foreground_speaker(speaker, base_prompt, is_talking)
         img_prompt = _build_sdxl_portrait_prompt(
             scene_prompt=base_prompt,
             character_bible=character_bible,
             speaker=speaker,
             world_cue=str(genre.get("visual_world_cue") or ""),
-            is_talking=is_talking,
+            is_talking=scene_has_speaker,
         )
-        if is_talking or pure_animated_mode:
+        if scene_has_speaker:
             emo_hint = f"with genuine {emotion} emotion, " if emotion else ""
             motion_prompt = (
-                "Photorealistic 35mm South Indian Tamil live-action movie scene. "
+                "Clean raw 35mm South Indian Tamil live-action movie footage with absolutely no text and no subtitles. "
                 f"The character speaks naturally {emo_hint}with lifelike lip synchronization, expressive eyes, eyebrows, "
                 "natural head turns, subtle shoulder and hand gestures while interacting with their real surroundings, "
-                f"gentle handheld cinema camera movement, natural film lighting: {base_prompt[:220]}"
+                f"gentle handheld cinema camera movement, natural film lighting: {base_prompt[:200]}"
             )
         else:
             motion_prompt = (
-                "Realistic 35mm live-action cinematic film scene: authentic natural human body movement, eye blinks, "
-                "living background motion, and smooth gentle cinema camera glide: "
-                f"{base_prompt[:220]}"
+                "Clean raw 35mm live-action cinematic establishing footage with absolutely no text and no subtitles: "
+                "authentic natural atmospheric movement, living environment, lights, gentle people/weather motion, "
+                f"and smooth cinema camera glide: {base_prompt[:200]}"
             )
         sid = f"{prefix}_s{idx:02d}"
         reqs.append(
@@ -461,8 +479,8 @@ async def animate_scenes_batch_lightning(
                 "image_path": str(img_p) if (has_img and not need_s0_here) else "",
                 "generate_image": need_s0_here,
                 "image_prompt": img_prompt,
-                "audio_path": str(aud_p) if (aud_p and Path(aud_p).exists()) else "",
-                "lipsync": bool(enable_ls and aud_p and Path(aud_p).exists()),
+                "audio_path": str(aud_p) if (scene_has_speaker and aud_p and Path(aud_p).exists()) else "",
+                "lipsync": bool(enable_ls and scene_has_speaker and aud_p and Path(aud_p).exists()),
                 "prompt": motion_prompt,
                 "orientation": orientation,
                 "num_frames": 93,

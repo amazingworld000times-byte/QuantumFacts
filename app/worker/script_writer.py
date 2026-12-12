@@ -226,10 +226,19 @@ def _normalize_scene(sc: dict[str, Any], idx: int, story: NewsStory) -> dict[str
     sc["comic_scene_prompt"] = p1
     sc["visual_prompt"] = p1
 
-    sc["metric_label"] = str(sc.get("metric_label") or "").strip()[:36]
-    sc["metric_value"] = str(sc.get("metric_value") or "").strip()[:28]
-    sc["rule_tag"] = str(sc.get("rule_tag") or "").strip()[:28]
-    sc["rule_text"] = str(sc.get("rule_text") or "").strip()[:90]
+    def _trim_lbl(raw: Any, lim: int) -> str:
+        s = " ".join(str(raw or "").split()).strip()
+        if len(s) > lim:
+            cut = s[:lim]
+            if " " in cut and s[lim] != " ":
+                cut = cut.rsplit(" ", 1)[0]
+            s = cut.strip()
+        return re.sub(r"(\s*(&|\+|-|—|–|/|:|,|;|\band\b|\bor\b)\s*)+$", "", s, flags=re.IGNORECASE).strip()
+
+    sc["metric_label"] = _trim_lbl(sc.get("metric_label"), 34)
+    sc["metric_value"] = _trim_lbl(sc.get("metric_value"), 26)
+    sc["rule_tag"] = _trim_lbl(sc.get("rule_tag"), 26)
+    sc["rule_text"] = _trim_lbl(sc.get("rule_text"), 84)
     sc["speaker"] = str(sc.get("speaker") or "").strip()[:36]
     role = str(sc.get("speaker_voice_role") or "").strip()
     sc["speaker_voice_role"] = role if role in CHARACTER_VOICE_ROLES else ""
@@ -900,7 +909,7 @@ Return ONLY valid JSON:
         "youtube_title": meta_src.get("youtube_title", story.title[:88]),
         "youtube_description": meta_src.get("youtube_description", story.summary or story.title),
         "tags": meta_src.get("tags", [t.lstrip("#") for t in genre.get("hashtags", "").split() if t] or ["QuantumFacts"]),
-        "thumbnail_headline": meta_src.get("thumbnail_headline", story.title[:36]),
+        "thumbnail_headline": meta_src.get("thumbnail_headline") or story.title,
         "thumbnail_left_badge": meta_src.get("thumbnail_left_badge", genre["short_name"].upper()[:16]),
         "thumbnail_right_badge": meta_src.get("thumbnail_right_badge", f"PART {ep_num}"),
         "short_title": meta_src.get("short_title", f"{story.title[:70]} #Shorts"),
@@ -1024,7 +1033,7 @@ Return ONLY valid JSON:
 {{
   "character_bible": "{char_bible_default.replace(chr(34), "'")}",
   "youtube_title": "{story.title[:82]}",
-  "thumbnail_headline": "{story.title[:34]}",
+  "thumbnail_headline": "Short punchy 4-6 word Tanglish/English hook (complete words ONLY, NEVER cut mid-word!)",
   "thumbnail_left_badge": "{genre['short_name'].upper()[:16]}",
   "thumbnail_right_badge": "FACTS",
   "short_title": "{story.title[:70]} #Shorts",
@@ -1050,7 +1059,7 @@ Return ONLY valid JSON:
         "youtube_title": meta_src.get("youtube_title", story.title[:88]),
         "youtube_description": meta_src.get("youtube_description", story.summary or story.title),
         "tags": meta_src.get("tags", [t.lstrip("#") for t in genre.get("hashtags", "").split() if t] or ["QuantumFacts"]),
-        "thumbnail_headline": meta_src.get("thumbnail_headline", story.title[:36]),
+        "thumbnail_headline": meta_src.get("thumbnail_headline") or story.title,
         "thumbnail_left_badge": meta_src.get("thumbnail_left_badge", genre["short_name"].upper()[:16]),
         "thumbnail_right_badge": meta_src.get("thumbnail_right_badge", f"PART {ep_num}" if part_suffix else "EXPLAINED"),
         "short_title": meta_src.get("short_title", f"{story.title[:70]} #Shorts"),

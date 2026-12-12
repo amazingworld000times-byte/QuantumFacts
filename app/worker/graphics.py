@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import struct
 import textwrap
 from functools import lru_cache
@@ -341,6 +342,24 @@ def _text_width(draw: ImageDraw.ImageDraw, text: str, font: Any) -> int:
     return max(0, int(bbox[2] - bbox[0]))
 
 
+def _clean_pill_text(text: str, max_chars: int) -> str:
+    """Word-boundary trimmer for overlay pills/cards — NEVER leaves mid-word chops or dangling '&' / '-'!"""
+    s = sanitize_drawable_text(" ".join(str(text or "").split()).strip())
+    if len(s) > max_chars:
+        cut = s[:max_chars]
+        if " " in cut and s[max_chars] != " ":
+            cut = cut.rsplit(" ", 1)[0]
+        s = cut.strip()
+    cleaned = re.sub(r"(\s*(&|\+|-|—|–|/|:|,|;|\band\b|\bor\b)\s*)+$", "", s, flags=re.IGNORECASE).strip()
+    return cleaned or s
+
+
+_MONEY_METRIC_RE = re.compile(
+    r"(₹|\brs\.?\b|\binr\b|\blakh\b|\bcrore\b|\bsalary\b|\bemi\b|\brent\b|\bsip\b|\bsavings?\b|\bexpense\b|\bcost\b|\btax\b|\bfee\b|\bprice\b|\bincome\b|\bbudget\b|\bcorpus\b|\bprofit\b|\bloss\b|\bdebt\b|\bloan\b)",
+    re.IGNORECASE,
+)
+
+
 def render_pov_card_overlay_png(
     out_path: Path,
     *,
@@ -370,8 +389,8 @@ def render_pov_card_overlay_png(
     pad_y = int(height * (0.040 if not is_vertical else 0.088))
 
     # 1. Top-Right Glassmorphic iOS-Style Metric Notification Pill
-    m_lbl = sanitize_drawable_text((metric_label or "").strip().upper())
-    m_val = sanitize_drawable_text((metric_value or "").strip())
+    m_lbl = _clean_pill_text((metric_label or "").upper(), 32)
+    m_val = _clean_pill_text(metric_value or "", 26)
     if m_lbl or m_val:
         lbl_sz = int(height * (0.0175 if not is_vertical else 0.0145))
         val_sz = int(height * (0.031 if not is_vertical else 0.024))
@@ -379,8 +398,8 @@ def render_pov_card_overlay_png(
         icon_sz = int(height * (0.030 if not is_vertical else 0.024))
 
         icon_d = int(height * (0.060 if not is_vertical else 0.048))
-        lbl_w = measure_mixed_text(draw, m_lbl[:32], lbl_sz)
-        val_w = measure_mixed_text(draw, m_val[:26], val_sz)
+        lbl_w = measure_mixed_text(draw, m_lbl, lbl_sz)
+        val_w = measure_mixed_text(draw, m_val, val_sz)
         content_w = max(lbl_w + 84, val_w + 30)
         card_w = min(
             int(width * (0.34 if not is_vertical else 0.88)),
@@ -405,7 +424,9 @@ def render_pov_card_overlay_png(
         ix0 = x0 + 20
         iy0 = y0 + (card_h - icon_d) // 2
         draw.ellipse([ix0, iy0, ix0 + icon_d, iy0 + icon_d], fill=gold_fill)
-        if any(k in m_val.upper() for k in ("₹", "RS", "LAKH", "CRORE", "K", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9")):
+        # ONLY show ₹ Rupee icon for actual Indian currency/finance metrics — NEVER for dates (Dec 25) or years (336 AD)!
+        is_money_card = bool(_MONEY_METRIC_RE.search(f"{m_lbl} {m_val}"))
+        if is_money_card:
             gw = measure_mixed_text(draw, "₹", icon_sz)
             draw_mixed_text(
                 draw, (ix0 + (icon_d - gw) // 2, iy0 + int(icon_d * 0.20)), "₹", size=icon_sz, fill=(18, 22, 34, 255)
@@ -417,15 +438,15 @@ def render_pov_card_overlay_png(
 
         tx = ix0 + icon_d + 18
         if m_lbl:
-            draw_mixed_text(draw, (tx, y0 + int(card_h * 0.17)), m_lbl[:32], size=lbl_sz, fill=(176, 188, 206, 255))
+            draw_mixed_text(draw, (tx, y0 + int(card_h * 0.17)), m_lbl, size=lbl_sz, fill=(176, 188, 206, 255))
         now_w = measure_mixed_text(draw, "now", now_sz)
         draw_mixed_text(draw, (x1 - now_w - 22, y0 + int(card_h * 0.17)), "now", size=now_sz, fill=(148, 163, 184, 220))
         if m_val:
-            draw_mixed_text(draw, (tx, y0 + int(card_h * 0.48)), m_val[:26], size=val_sz, fill=(255, 255, 255, 255))
+            draw_mixed_text(draw, (tx, y0 + int(card_h * 0.48)), m_val, size=val_sz, fill=(255, 255, 255, 255))
 
     # 2. Top-Left Golden-Accent Rule Card
-    r_tag = sanitize_drawable_text((rule_tag or "").strip().upper())
-    r_txt = sanitize_drawable_text((rule_text or "").strip())
+    r_tag = _clean_pill_text((rule_tag or "").upper(), 26)
+    r_txt = _clean_pill_text(rule_text or "", 84)
     if r_tag or r_txt:
         tag_sz = int(height * (0.0185 if not is_vertical else 0.015))
         body_sz = int(height * (0.023 if not is_vertical else 0.019))
@@ -599,7 +620,18 @@ def render_youtube_thumbnail(
         draw.rounded_rectangle([width - 32 - bw, 28, width - 32, 82], radius=14, fill=(220, 38, 38, 238), outline=(255, 255, 255, 220), width=3)
         draw_mixed_text(draw, (width - 32 - bw + 19, 39), rb, size=badge_sz, fill=(255, 255, 255, 255))
 
-    h_text = sanitize_drawable_text((headline or "REALITY CHECK | POV").strip())
+    raw_hl = sanitize_drawable_text((headline or "REALITY CHECK | POV").strip())
+    # If a full long title was passed as fallback, cleanly split at '?'/'—'/'|' or trim at word boundary (ZERO mid-word chops!)
+    if len(raw_hl) > 52:
+        for sep in ("?", " — ", " | ", " - ", ":"):
+            if sep in raw_hl:
+                part = raw_hl.split(sep, 1)[0].strip() + ("?" if sep == "?" else "")
+                if 12 <= len(part) <= 52:
+                    raw_hl = part
+                    break
+        if len(raw_hl) > 52:
+            raw_hl = _clean_pill_text(raw_hl, 50)
+    h_text = raw_hl
     h_sz = 56
     # Fit full headline cleanly within max 2 lines & inside 1180px width without truncating any words!
     words = h_text.split()

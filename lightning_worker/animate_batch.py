@@ -326,6 +326,47 @@ def _load_quantized_dit_lowmem(avatar_dir: Path, cp_split_hw: list[int], use_fla
     return model
 
 
+def _strip_hallucinated_bottom_text(frames_uint8: Any, src_pil: Any) -> Any:
+    """
+    Safety guard against distilled video models occasionally hallucinating white gibberish subtitles
+    in the bottom 15% center band: compares high-contrast bright-pixel surge in bottom-center vs
+    clean Stage 0 image; if detected, cleanly crops bottom 15% and Lanczos-rescales back to WxH!
+    """
+    import cv2
+    import numpy as np
+
+    if frames_uint8 is None or len(frames_uint8) < 5:
+        return frames_uint8
+    h, w = frames_uint8.shape[1], frames_uint8.shape[2]
+    src_np = np.asarray(src_pil.resize((w, h)))
+    y0, y1 = int(h * 0.82), int(h * 0.98)
+    x0, x1 = int(w * 0.15), int(w * 0.85)
+    src_band = cv2.cvtColor(src_np[y0:y1, x0:x1], cv2.COLOR_RGB2GRAY)
+    src_bright = float((src_band > 225).mean())
+
+    # Check 3 mid/late frames for sudden bright white text strokes in bottom center
+    surge_hits = 0
+    for fi in (len(frames_uint8) // 4, len(frames_uint8) // 2, (len(frames_uint8) * 3) // 4):
+        band = cv2.cvtColor(frames_uint8[fi, y0:y1, x0:x1], cv2.COLOR_RGB2GRAY)
+        bright_ratio = float((band > 225).mean())
+        edges = cv2.Canny(band, 120, 240)
+        edge_ratio = float((edges > 0).mean())
+        if (bright_ratio - src_bright) >= 0.015 and edge_ratio >= 0.035:
+            surge_hits += 1
+
+    if surge_hits >= 2:
+        crop_h = int(h * 0.84)
+        crop_w = int(w * 0.84)
+        cx0 = (w - crop_w) // 2
+        cleaned = np.empty_like(frames_uint8)
+        for i in range(len(frames_uint8)):
+            sub = frames_uint8[i, 0:crop_h, cx0 : cx0 + crop_w]
+            cleaned[i] = cv2.resize(sub, (w, h), interpolation=cv2.INTER_LANCZOS4)
+        print(f"    [V10/SubtitleGuard] Detected & cleanly cropped hallucinated bottom text band ({w}x{h})!", flush=True)
+        return cleaned
+    return frames_uint8
+
+
 def _encode_frames_with_audio(
     frames_uint8: Any,
     out_mp4: Path,
@@ -704,7 +745,7 @@ def _run_stage1_longcat_avatar(
                 target_n = min(cursor, max(25, math.ceil(aud_dur * save_fps) + 4))
             else:
                 target_n = cursor
-            final_frames = all_frames[:target_n]
+            final_frames = _strip_hallucinated_bottom_text(all_frames[:target_n], pil_img)
             _encode_frames_with_audio(final_frames, final_mp4, src_audio if has_audio else None, save_fps, ff_bin)
 
             dt = time.time() - t0

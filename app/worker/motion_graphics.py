@@ -532,7 +532,20 @@ def render_animated_rule_reveal_clip(
     clean_sub = sanitize_drawable_text((rule_detail or "").strip())
 
     head_lines = textwrap.wrap(clean_head, width=28 if not is_vertical else 22)[:3]
-    sub_lines = textwrap.wrap(clean_sub, width=44 if not is_vertical else 30)[:2] if clean_sub else []
+    if clean_sub:
+        sub_wrap_w = 46 if not is_vertical else 34
+        sub_lines = textwrap.wrap(clean_sub, width=sub_wrap_w)
+        if len(sub_lines) > 3:
+            sub_lines = textwrap.wrap(clean_sub, width=sub_wrap_w + 8)[:3]
+            if sub_lines:
+                sub_lines[-1] = re.sub(
+                    r"(\s+(&|\+|-|—|–|/|:|,|;|\bto\b|\bof\b|\bin\b|\bfor\b|\bwith\b|\bfrom\b|\bat\b|\bby\b|\bon\b|\bthe\b|\ba\b|\ban\b|\band\b|\bor\b))+$",
+                    "",
+                    sub_lines[-1],
+                    flags=re.IGNORECASE,
+                ).strip()
+    else:
+        sub_lines = []
 
     def _draw_at(t: float, prog: float) -> Image.Image:
         canvas = base_bg.copy().convert("RGBA")
