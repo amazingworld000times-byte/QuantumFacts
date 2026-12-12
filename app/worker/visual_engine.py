@@ -1323,8 +1323,8 @@ async def acquire_realistic_visual_shot(
         hf_timeout = min(160, max(125, int(config.get("hf_space_timeout_sec", 140))))
         async with _get_zerogpu_lock():
             if ai_video_budget[0] > 0 and not tracker.zerogpu_exhausted:
-                # C1: Audio-driven EchoMimic Lip-Sync when user selected 'realistic_lipsync'
-                if visual_style == "realistic_lipsync" and scene_audio_path and scene_audio_path.exists():
+                # C1: Audio-driven EchoMimic Lip-Sync fallback when user selected 'animated_100' or 'realistic_lipsync'
+                if visual_style in ("animated_100", "realistic_lipsync") and scene_audio_path and scene_audio_path.exists():
                     ls_space = str(config.get("hf_talking_head_space") or config.get("hf_lipsync_space") or DEFAULT_LIPSYNC_SPACE).strip()
                     ai_video_budget[0] -= 1
                     ls_vid = await asyncio.to_thread(

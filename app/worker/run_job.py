@@ -992,19 +992,28 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             f"{len(short_scenes)} short scenes (0 missing glyphs, ZERO anchor images)."
         )
 
-        effective_ep_fmt = str(config.get("effective_episode_format") or config.get("episode_format") or "auto_by_genre")
-        is_pure_animated_short = effective_ep_fmt == "animated_short_100"
-        if is_pure_animated_short:
-            # 100% AI-Animated Short: up to 7 snappy dialogue cuts where EVERY scene is real moving Wan 2.2 + LatentSync-1.6 video!
+        raw_ep_fmt = str(config.get("episode_format") or "auto_by_genre")
+        effective_ep_fmt = str(config.get("effective_episode_format") or raw_ep_fmt)
+        is_legacy_animated_short = (raw_ep_fmt == "animated_short_100") or (effective_ep_fmt == "animated_short_100")
+        is_pure_animated = (visual_style == "animated_100") or is_legacy_animated_short
+        if is_legacy_animated_short:
             video_mode = "short"
+        if is_pure_animated:
+            # 100% AI-Animated Visual Style: EVERY scene is real moving Wan 2.2 + LatentSync-1.6 video (zero slides/cards!)
             if len(short_scenes) > 7:
                 picks = [0, 1, 2, max(2, len(short_scenes) // 2), len(short_scenes) - 3, len(short_scenes) - 2, len(short_scenes) - 1]
                 short_scenes = [short_scenes[i] for i in dict.fromkeys(min(p, len(short_scenes) - 1) for p in picks)][:7]
             for sc_item in short_scenes:
                 sc_item["skip_motion_beat"] = True
                 sc_item["motion_beat"] = None
+            for sc_item in scenes:
+                sc_item["skip_motion_beat"] = True
+                sc_item["motion_beat"] = None
 
         ai_video_budget = [int(config.get("ai_broll_clip_count", 5))]
+        if is_pure_animated and ai_video_budget[0] > 0:
+            needed_clips = (len(scenes) if video_mode in ("long", "both") else 0) + (len(short_scenes) if video_mode in ("short", "both") else 0)
+            ai_video_budget[0] = max(ai_video_budget[0], needed_clips)
         all_comic_stills: list[Path] = []
         long_animated_videos: list[tuple[Path, Path]] = []
         final_long_mp4: Path | None = None
@@ -1012,7 +1021,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
 
         if video_mode in ("long", "both"):
             await report_status(job_id, {"status": "rendering_long_video", "logs": "\n".join(log_lines)}, local_db=local_db)
-            log(f"Step 3/6: Rendering 1920x1080 Realistic Cinema video (AI video clip budget={ai_video_budget[0]}) + AI Vision QA...")
+            log(f"Step 3/6: Rendering 1920x1080 Realistic Cinema video (pure_animated={is_pure_animated}, AI video clip budget={ai_video_budget[0]}) + AI Vision QA...")
             qa_long: list[str] = []
             final_long_mp4, _, stills = await _render_comic_sequence_with_qa(
                 job_id=job_id,
@@ -1028,6 +1037,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 tracker=tracker,
                 ai_video_budget=ai_video_budget,
                 animated_videos_out=long_animated_videos,
+                pure_animated_mode=is_pure_animated,
                 qa_log=qa_long,
             )
             all_comic_stills.extend(stills)
@@ -1044,7 +1054,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             await report_status(job_id, {"status": "rendering_short_video", "logs": "\n".join(log_lines)}, local_db=local_db)
             max_short_sec = min(58.0, float(config.get("target_short_seconds", 55)))
             qa_short: list[str] = []
-            if is_pure_animated_short:
+            if is_pure_animated:
                 short_ai_budget = [max(len(short_scenes), ai_video_budget[0])] if ai_video_budget[0] > 0 else [0]
             elif video_mode == "short":
                 short_ai_budget = [ai_video_budget[0]]
@@ -1053,7 +1063,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 short_ai_budget = [max(0, ai_video_budget[0])]
             log(
                 f"Step 4/6: Rendering 1080x1920 Realistic Animated Short "
-                f"(pure_animated={is_pure_animated_short}, budget={short_ai_budget[0]}, reused_videos={len(long_animated_videos)})..."
+                f"(pure_animated={is_pure_animated}, budget={short_ai_budget[0]}, reused_videos={len(long_animated_videos)})..."
             )
             short_animated_videos: list[tuple[Path, Path]] = []
             final_short_mp4, _, stills_s = await _render_comic_sequence_with_qa(
@@ -1076,7 +1086,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                     else None
                 ),
                 animated_videos_out=short_animated_videos,
-                pure_animated_mode=is_pure_animated_short,
+                pure_animated_mode=is_pure_animated,
                 qa_log=qa_short,
             )
             all_comic_stills.extend(stills_s)

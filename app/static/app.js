@@ -80,9 +80,19 @@ function getSeriesById(gid) {
 }
 
 function visualStyleShort(vs) {
+  if (vs === "animated_100") return "🎬 100% AI-Animated + Lip-Sync";
   if (vs === "realistic_lipsync") return "Realistic + Lip-Sync";
   if (vs === "stylized_3d_cinema") return "3D Cinema";
   return "Realistic Cinema";
+}
+
+function normalizeStyleAndFormat(settings) {
+  const rawStyle = settings?.visual_style || "realistic_cinema";
+  const rawFmt = settings?.episode_format || "auto_by_genre";
+  if (rawFmt === "animated_short_100") {
+    return { visualStyle: "animated_100", episodeFormat: "shorts_focused" };
+  }
+  return { visualStyle: rawStyle, episodeFormat: rawFmt };
 }
 
 function populateGenreDropdowns() {
@@ -183,8 +193,9 @@ function renderOverview() {
 
   // Quick-run dropdowns
   populateGenreDropdowns();
-  setVal("run-visual-style", settings.visual_style || "realistic_cinema");
-  setVal("run-episode-format", settings.episode_format || "auto_by_genre");
+  const normRun = normalizeStyleAndFormat(settings);
+  setVal("run-visual-style", normRun.visualStyle);
+  setVal("run-episode-format", normRun.episodeFormat);
   setVal("run-video-mode", settings.video_mode || "both");
   setVal("run-backend", settings.execution_backend || "github_actions");
   const anchorSelect = byId("run-anchor-id");
@@ -255,8 +266,9 @@ function renderSeriesAndMixer() {
   const { settings = {}, series = [], mixer_preview = [], youtube = {} } = STATE;
 
   setVal("mix-mode", settings.mixer_mode || "round_robin");
-  setVal("mix-visual-style", settings.visual_style || "realistic_cinema");
-  setVal("mix-episode-format", settings.episode_format || "auto_by_genre");
+  const normMix = normalizeStyleAndFormat(settings);
+  setVal("mix-visual-style", normMix.visualStyle);
+  setVal("mix-episode-format", normMix.episodeFormat);
   setChecked("mix-auto-playlist", settings.auto_add_to_playlist !== false);
 
   // Playlist scope banner
@@ -576,7 +588,7 @@ function updateScheduleQuotaBanner() {
   if (!box) return;
   const preset = byId("set-schedule-preset")?.value || "every_2_days";
   const epFmt = byId("set-episode-format")?.value || "auto_by_genre";
-  const mode = epFmt === "animated_short_100" ? "short" : (byId("set-video-mode")?.value || "both");
+  const mode = byId("set-video-mode")?.value || (epFmt === "shorts_focused" ? "short" : "both");
   const runsDay = SCHEDULE_RUNS_PER_DAY[preset];
   if (!runsDay) {
     box.className = "rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5 text-xs text-slate-300";
@@ -609,8 +621,9 @@ function renderSettingsForms() {
   setVal("set-schedule-tz", s.schedule_timezone || "Asia/Kolkata");
   setVal("set-video-mode", s.video_mode || "both");
   setVal("set-mixer-mode", s.mixer_mode || "round_robin");
-  setVal("set-visual-style", s.visual_style || "realistic_cinema");
-  setVal("set-episode-format", s.episode_format || "auto_by_genre");
+  const normSet = normalizeStyleAndFormat(s);
+  setVal("set-visual-style", normSet.visualStyle);
+  setVal("set-episode-format", normSet.episodeFormat);
   updateScheduleQuotaBanner();
   setVal("set-content-mode", s.content_mode || "pov_life_finance");
   setVal("set-caption-style", s.caption_style || "tanglish_karaoke");
@@ -913,6 +926,7 @@ document.addEventListener("DOMContentLoaded", () => {
     updateScheduleQuotaBanner();
   });
   on("set-video-mode", "change", updateScheduleQuotaBanner);
+  on("set-visual-style", "change", updateScheduleQuotaBanner);
   on("set-episode-format", "change", updateScheduleQuotaBanner);
 
   on("btn-enable-all-100-animated", "click", async () => {
@@ -922,12 +936,13 @@ document.addEventListener("DOMContentLoaded", () => {
         method: "PUT",
         body: JSON.stringify({
           mixer_mode: "round_robin",
-          visual_style: "realistic_cinema",
-          episode_format: "animated_short_100",
+          visual_style: "animated_100",
+          episode_format: "shorts_focused",
+          video_mode: "short",
           ai_broll_clip_count: 10,
         }),
       });
-      showToast("Enabled 🎬 100% AI-Animated Wan 2.2 Mode across ALL 10 Genres!");
+      showToast("Enabled 🎬 100% AI-Animated + Lip-Sync Visual Style across ALL 10 Genres!");
       await loadOverview();
     } catch (err) {
       showToast(err.message, false);

@@ -7,17 +7,23 @@ from typing import Any
 # =============================================================================
 
 VISUAL_STYLES: dict[str, dict[str, str]] = {
+    "animated_100": {
+        "id": "animated_100",
+        "label": "🎬 100% AI-Animated (RealVisXL + Wan 2.2 + True Tamil Lip-Sync!)",
+        "short_label": "100% AI-Animated + Lip-Sync",
+        "description": "Every scene is 100% real moving live-action AI video with true audio-driven Tamil lip-sync (Stage 0 RealVisXL Portraits -> Stage 1 Wan 2.2 -> Stage 2 ByteDance LatentSync-1.6 on Lightning L4 — zero slides!).",
+    },
     "realistic_cinema": {
         "id": "realistic_cinema",
         "label": "Realistic Tamil Cinema (Live-Action 4K + AI Motion Clips)",
         "short_label": "Realistic Cinema",
-        "description": "Photorealistic ARRI 35mm live-action Tamil cinema framing across comedies, stories & facts (Court Comedy look) + free HF Wan 2.1 motion clips.",
+        "description": "Photorealistic ARRI 35mm live-action Tamil cinema framing across comedies, stories & facts (Court Comedy look) + AI motion clips.",
     },
     "realistic_lipsync": {
         "id": "realistic_lipsync",
-        "label": "Realistic Cinema + Free HF ZeroGPU Lip-Sync Close-Ups",
+        "label": "Realistic Cinema + Lip-Sync Close-Ups",
         "short_label": "Realistic + Lip-Sync",
-        "description": "Realistic live-action cinema framing plus free HF ZeroGPU talking-head lip-sync attempts on character close-ups (graceful fallback when busy).",
+        "description": "Realistic live-action cinema framing plus talking-head lip-sync on character close-ups.",
     },
     "stylized_3d_cinema": {
         "id": "stylized_3d_cinema",
@@ -33,10 +39,10 @@ EPISODE_FORMATS: dict[str, dict[str, Any]] = {
         "label": "Auto by Genre (3-4m Comedy/Drama • 8-10m Finance/Info)",
         "description": "Matches reference Court Comedy (~3.5 min) for skits/dramas, and full 8-10 min 3-Act breakdowns for finance, facts & history.",
     },
-    "animated_short_100": {
-        "id": "animated_short_100",
-        "label": "🎬 100% AI-Animated Short (Every Scene Real Wan 2.2 Video — Zero Slides!)",
-        "description": "4-5 tight scenes (~35-45s) where EVERY scene is real live-action moving video via free HF Wan 2.2 / EchoMimic (fits 100% free 5m/day ZeroGPU!).",
+    "shorts_focused": {
+        "id": "shorts_focused",
+        "label": "Shorts Series Focus (45-60s Vertical Part 1, 2, 3...)",
+        "description": "Prioritizes crisp vertical 9:16 punchline episodes ideal for rapid daily series growth.",
     },
     "focused_3_4m": {
         "id": "focused_3_4m",
@@ -47,11 +53,6 @@ EPISODE_FORMATS: dict[str, dict[str, Any]] = {
         "id": "deep_8_10m",
         "label": "Deep Episode / Compilation (8-10 min Long + 55s Short)",
         "description": "Full 3-Act deep-dive or multi-act comedy/story compilation unlocking YouTube mid-roll ads.",
-    },
-    "shorts_focused": {
-        "id": "shorts_focused",
-        "label": "Shorts Series Focus (45-60s Vertical Part 1, 2, 3...)",
-        "description": "Prioritizes crisp vertical 9:16 punchline episodes ideal for rapid daily series growth.",
     },
 }
 
@@ -407,6 +408,8 @@ def is_multi_speaker_genre(genre_id: str | None) -> bool:
 
 def get_effective_episode_format(genre_id: str | None, episode_format: str | None) -> str:
     fmt = str(episode_format or "auto_by_genre").strip()
-    if fmt in ("animated_short_100", "focused_3_4m", "deep_8_10m", "shorts_focused"):
+    if fmt == "animated_short_100":
+        return "shorts_focused"
+    if fmt in ("focused_3_4m", "deep_8_10m", "shorts_focused"):
         return fmt
     return str(get_genre(genre_id).get("default_episode_mode", "deep_8_10m"))
