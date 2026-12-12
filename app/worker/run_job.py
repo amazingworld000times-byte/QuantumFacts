@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -28,14 +29,25 @@ from app.worker.motion_graphics import (
 )
 from app.worker.news_finder import NewsStory, pick_best_story
 from app.worker.qa_validator import (
+    _call_llm_qa_json,
+    _probe_audio_segment_db,
+    ai_audit_and_repair_storyboard,
     ai_audit_comic_panels,
     ai_audit_rendered_video_frames,
     audit_and_fix_storyboard,
+    check_frame_image_health,
+    check_media_graphics_integrity,
     detect_tofu_boxes_in_png,
     probe_video_and_audio_quality,
+    transliterate_tamil_to_tanglish,
 )
 from app.worker.script_writer import generate_storyboard
-from app.worker.tts_engine import build_srt_file, synthesize_scenes_audio_multispeaker
+from app.worker.tts_engine import (
+    build_srt_file,
+    probe_media_duration,
+    synthesize_scene_audio,
+    synthesize_scenes_audio_multispeaker,
+)
 from app.worker.video_assembler import (
     BEAT_XFADE_SEC,
     XFADE_SEC,
@@ -221,7 +233,7 @@ def _render_single_scene_clip_sync(
     channel_name = config.get("channel_display_name", "QuantumFacts")
     caption_style = config.get("caption_style", "tanglish_karaoke")
 
-    tail_pad = XFADE_SEC if idx < total_scenes else 0.15
+    tail_pad = XFADE_SEC if idx < total_scenes else 0.65
     total_scene_dur = seg_dur + tail_pad
     has_shot_2 = asset_2 is not None and asset_2.exists()
     has_shot_3 = has_shot_2 and asset_3 is not None and asset_3.exists() and total_scene_dur >= 13.0
@@ -392,6 +404,194 @@ async def _render_single_scene_clip(**kwargs: Any) -> tuple[Path, float]:
     return await asyncio.to_thread(_render_single_scene_clip_sync, **kwargs)
 
 
+async def _ensure_all_scene_audios_valid(
+    *,
+    scenes: list[dict[str, Any]],
+    audio_paths: list[Path],
+    scene_durations: list[float],
+    tts_provider: str,
+    anchor: dict[str, Any],
+    voice_mod_style: str,
+    note_fn: Any,
+) -> list[float]:
+    """
+    GATE 2A — Per-Scene Audio Integrity Check & Surgical Redo:
+    Ensures EVERY scene MP3 exists, has valid duration (>= 1.0s), and is audible (mean_volume > -42 dB).
+    If ANY single scene audio failed/is silent, surgically re-synthesizes ONLY that scene (switching provider).
+    """
+    fixed_durs = list(scene_durations)
+    for idx, (sc, ap, dur) in enumerate(zip(scenes, audio_paths, fixed_durs)):
+        nar = str(sc.get("narration") or "").strip()
+        bad_reason = ""
+        if not ap.exists() or ap.stat().st_size < 2_500:
+            bad_reason = "missing/tiny MP3"
+        elif dur < 1.0:
+            bad_reason = f"too short ({dur:.2f}s)"
+        else:
+            try:
+                mean_db, _ = _probe_audio_segment_db(ap, ss=0.0, dur=min(15.0, max(2.0, dur)))
+                if mean_db < -42.0:
+                    bad_reason = f"nearly silent ({mean_db:.1f} dB)"
+            except Exception:
+                pass
+        if not bad_reason or not nar:
+            continue
+
+        alt_provider = "edge_tts" if tts_provider == "gemini_tts" else "gemini_tts"
+        note_fn(f"Audio QA flagged Scene {idx + 1} ({bad_reason}) — surgically re-synthesizing via {alt_provider}...")
+        try:
+            new_dur = await synthesize_scene_audio(
+                nar,
+                ap,
+                provider=alt_provider,
+                voice=anchor.get("tts_voice", "ta-IN-ValluvarNeural"),
+                gemini_voice=anchor.get("gemini_voice", "Orus"),
+                emotion=str(sc.get("emotion") or "pov_emotional"),
+                voice_modulation_style=voice_mod_style,
+                voice_style=anchor.get("voice_style", ""),
+                rate=anchor.get("tts_rate", "+5%"),
+                pitch=anchor.get("tts_pitch", "+0Hz"),
+                bass_boost_db=int(anchor.get("bass_boost_db", 0)),
+            )
+            fixed_durs[idx] = max(1.0, float(new_dur))
+            note_fn(f"Audio QA repaired Scene {idx + 1} cleanly ({fixed_durs[idx]:.2f}s)!")
+        except Exception as exc:
+            note_fn(f"Audio QA retry warning on Scene {idx + 1}: {str(exc)[:100]}")
+    return fixed_durs
+
+
+def _tempo_adjust_mp3_inplace(mp3_path: Path, tempo: float) -> float:
+    """Gentle pitch-preserving ffmpeg atempo adjustment (never clips words or cuts narration!)."""
+    tempo_clamped = max(1.0, min(1.16, float(tempo)))
+    tmp_out = mp3_path.with_suffix(".tempo.mp3")
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-i", str(mp3_path),
+            "-filter:a", f"atempo={tempo_clamped:.3f}",
+            "-c:a", "libmp3lame", "-b:a", "192k",
+            str(tmp_out),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    tmp_out.replace(mp3_path)
+    return probe_media_duration(mp3_path)
+
+
+async def _fit_short_scenes_preserving_conclusion(
+    *,
+    scenes: list[dict[str, Any]],
+    audio_paths: list[Path],
+    scene_durations: list[float],
+    max_total_sec: float,
+    tts_provider: str,
+    anchor: dict[str, Any],
+    voice_mod_style: str,
+    gemini_model: str,
+    groq_model: str,
+    note_fn: Any,
+) -> list[float]:
+    """
+    GATE 2B — ZERO-CHOP Short Duration Fitting (NEVER drops the conclusion scene or cuts narration mid-word!):
+      1. Computes true rendered duration accounting for XFADE_SEC overlaps + final 0.65s breathing pad.
+      2. If total <= max_total_sec: keeps 100% of every scene untouched!
+      3. If total > max_total_sec:
+           - Up to 2 rounds: concisely tightens ONLY the longest middle scenes via LLM (preserving Scene 1 Hook
+             and Final Conclusion scene 100% complete & intact!), re-synthesizes ONLY tightened scenes.
+           - Final safety polish (if still slightly over): gently speeds up longest scenes by <= 1.15x via
+             pitch-preserving ffmpeg atempo so EVERY word from Hook to Conclusion finishes cleanly inside max_total_sec!
+    """
+    durs = list(scene_durations)
+    n = len(scenes)
+    if n == 0:
+        return durs
+
+    def _effective_total(ds: list[float]) -> float:
+        return sum(ds) - max(0, len(ds) - 1) * XFADE_SEC + 0.65
+
+    # Round 1 & 2: Surgical LLM tightening of longest middle scene(s) — NEVER drop conclusion!
+    for rnd in range(1, 3):
+        eff = _effective_total(durs)
+        if eff <= max_total_sec:
+            return durs
+        excess = eff - max_total_sec + 1.2
+        # Prefer tightening middle scenes (indices 1 .. n-2); fall back to all except last if n <= 2
+        cand_indices = list(range(1, max(1, n - 1))) if n >= 3 else [0]
+        cand_indices.sort(key=lambda i: durs[i], reverse=True)
+        # Pick up to 3 longest middle scenes to trim smoothly
+        pick = [i for i in cand_indices[:3] if durs[i] >= 4.2]
+        if not pick:
+            break
+        spec_lines = [
+            f"- scene_index={i} (currently {durs[i]:.1f}s -> aim for ~{max(3.0, durs[i] - (excess / len(pick))):.1f}s, ~5-7 crisp spoken Tamil words): {scenes[i].get('narration', '')}"
+            for i in pick
+        ]
+        prompt = f"""Tighten ONLY the following middle scene(s) of a vertical Tamil Short so the COMPLETE story (from Scene 1 Hook through Final Scene {n} Conclusion) fits cleanly inside {max_total_sec:.0f} seconds WITHOUT cutting off a single word or dropping the ending!
+Keep each tightened scene a COMPLETE, natural colloquial Tamil sentence preserving the exact joke/plot meaning.
+SCENES TO TIGHTEN:
+{chr(10).join(spec_lines)}
+
+Return ONLY valid JSON:
+{{
+  "tightened": [
+    {{"scene_index": <int>, "narration": "<crisp complete spoken Tamil>", "caption_tanglish": "<matching Latin/Tanglish + ₹>"}}
+  ]
+}}"""
+        try:
+            res = await _call_llm_qa_json(prompt, preferred_model=gemini_model, groq_model=groq_model, max_tokens=1200)
+            re_indices: list[int] = []
+            for row in res.get("tightened") or []:
+                si = int(row.get("scene_index", -1))
+                nar_new = str(row.get("narration") or "").strip()
+                tan_new = str(row.get("caption_tanglish") or "").strip()
+                if si in pick and len(nar_new) >= 10:
+                    scenes[si]["narration"] = nar_new
+                    scenes[si]["caption_tanglish"] = tan_new or transliterate_tamil_to_tanglish(nar_new)
+                    re_indices.append(si)
+            if re_indices:
+                re_scenes = [scenes[i] for i in re_indices]
+                re_paths = [audio_paths[i] for i in re_indices]
+                new_ds = await synthesize_scenes_audio_multispeaker(
+                    scenes=re_scenes,
+                    out_paths=re_paths,
+                    provider=tts_provider,
+                    default_voice=anchor.get("tts_voice", "ta-IN-ValluvarNeural"),
+                    default_gemini_voice=anchor.get("gemini_voice", "Orus"),
+                    voice_modulation_style=voice_mod_style,
+                    default_voice_style=anchor.get("voice_style", ""),
+                    rate=anchor.get("tts_rate", "+5%"),
+                    pitch=anchor.get("tts_pitch", "+0Hz"),
+                    bass_boost_db=int(anchor.get("bass_boost_db", 0)),
+                    batch_size=len(re_scenes),
+                )
+                for si, nd in zip(re_indices, new_ds):
+                    durs[si] = float(nd)
+                note_fn(
+                    f"Short Fit Round {rnd}: tightened middle scene(s) {[i + 1 for i in re_indices]} "
+                    f"(new total={_effective_total(durs):.1f}s <= {max_total_sec:.0f}s, conclusion 100% preserved!)"
+                )
+        except Exception as exc:
+            note_fn(f"Short Fit LLM tighten round {rnd} skipped ({str(exc)[:90]})")
+            break
+
+    # Safety gentle tempo polish (max 1.15x) ONLY if still over max_total_sec -> NEVER chop or drop conclusion!
+    eff = _effective_total(durs)
+    if eff > max_total_sec and sum(durs) > 5.0:
+        ratio = min(1.15, (sum(durs) / max(5.0, sum(durs) - (eff - max_total_sec) - 0.5)))
+        if ratio > 1.015:
+            for i in range(n):
+                try:
+                    durs[i] = _tempo_adjust_mp3_inplace(audio_paths[i], ratio)
+                except Exception:
+                    pass
+            note_fn(
+                f"Short Fit Tempo Polish ({ratio:.2f}x pitch-safe): ALL {n} scenes including conclusion preserved "
+                f"(total={_effective_total(durs):.1f}s, ZERO chopped narration!)"
+            )
+    return durs
+
+
 async def _render_comic_sequence_with_qa(
     *,
     job_id: str = "job_local",
@@ -412,19 +612,21 @@ async def _render_comic_sequence_with_qa(
     animated_videos_out: list[tuple[Path, Path]] | None = None,
     pure_animated_mode: bool = False,
     qa_log: list[str] | None = None,
-) -> tuple[Path | None, list[dict[str, Any]], list[Path]]:
+) -> tuple[Path | None, list[dict[str, Any]], list[Path], dict[str, Any]]:
     """
-    Full self-healing render loop:
-      1. Synthesize consistent natural male/female Tamil narration across all scenes (zero deep bass).
-      2. Acquire 2-3 high-resolution realistic animated clips/stills per sentence + Gemini Vision QA -> REDO defects!
-      3. Render zero-jitter Float64 cubic motion beats + 30fps animated charts + tofu-checked overlays + karaoke captions.
-      4. Concatenate master MP4 -> FFprobe/Audio check + Gemini Vision Final Video QA -> REDO any failing scenes!
+    Studio V10.1 Self-Healing Quality-Gated Render Loop:
+      1. Synthesize & verify every scene's Tamil narration (zero silent/corrupt MP3s, zero chopped Shorts conclusions!).
+      2. Acquire/Generate high-res cinema visuals & unified LongCat-Avatar-1.6 videos + Pre-Assembly Graphics QA.
+      3. Render 30fps beats + karaoke captions + breathing conclusion tail.
+      4. Up to 3 Final Master QA -> Surgical Redo ONLY Flawed Scene(s) -> Re-Test passes!
+      5. Returns (out_master, srt_entries, all_visual_stills, qa_report) for strict Pre-Upload Gate!
     """
     anchor = config.get("anchor", {})
     accent_color = anchor.get("accent_color", "#f5d033")
     channel_name = config.get("channel_display_name", "QuantumFacts")
     tts_provider = config.get("tts_provider", "gemini_tts")
     gemini_model = config.get("gemini_model", "gemini-3.1-flash-lite")
+    groq_model = config.get("groq_model", "qwen/qwen3.8-27b")
     gemini_voice = anchor.get("gemini_voice", "Orus")
     voice_style = anchor.get("voice_style", "Natural everyday South Indian Tamil storyteller")
     voice_mod_style = config.get("voice_modulation_style", "natural_storyteller")
@@ -453,20 +655,41 @@ async def _render_comic_sequence_with_qa(
         batch_size=6 if prefix == "short" else 8,
     )
 
-    # Determine active scene slices respecting max_total_sec
+    # GATE 2A: Verify EVERY scene MP3 is audible & non-corrupt (surgically re-synthesize any broken audio!)
+    scene_durations = await _ensure_all_scene_audios_valid(
+        scenes=scenes,
+        audio_paths=audio_paths,
+        scene_durations=scene_durations,
+        tts_provider=tts_provider,
+        anchor=anchor,
+        voice_mod_style=voice_mod_style,
+        note_fn=note,
+    )
+
+    # GATE 2B: For Shorts (max_total_sec), fit ALL scenes cleanly WITHOUT ever dropping the conclusion or chopping mid-word!
+    if max_total_sec is not None:
+        scene_durations = await _fit_short_scenes_preserving_conclusion(
+            scenes=scenes,
+            audio_paths=audio_paths,
+            scene_durations=scene_durations,
+            max_total_sec=max_total_sec,
+            tts_provider=tts_provider,
+            anchor=anchor,
+            voice_mod_style=voice_mod_style,
+            gemini_model=gemini_model,
+            groq_model=groq_model,
+            note_fn=note,
+        )
+
+    # Keep ALL scenes at their FULL un-chopped audio duration (zero abrupt mid-sentence truncation!)
     active_items: list[dict[str, Any]] = []
-    elapsed = 0.0
     for idx, (sc, audio_path, dur) in enumerate(zip(scenes, audio_paths, scene_durations), start=1):
-        if max_total_sec is not None and elapsed >= max_total_sec - 2.0:
-            break
-        seg_dur = min(dur, max_total_sec - elapsed) if max_total_sec is not None else dur
-        if max_total_sec is not None and seg_dur < 1.8:
-            break
-        elapsed += seg_dur
-        active_items.append({"idx": idx, "sc": sc, "audio": audio_path, "seg_dur": seg_dur})
+        if dur < 0.8 or not audio_path.exists():
+            continue
+        active_items.append({"idx": idx, "sc": sc, "audio": audio_path, "seg_dur": float(dur)})
 
     if not active_items:
-        return None, [], []
+        return None, [], [], {"passed": False, "critical_errors": [f"{prefix}: no valid audio scenes rendered"]}
 
     # Step B: Acquire MULTIPLE High-Res Realistic Visual Beats per sentence CONCURRENTLY (4x faster!)
     panel_audit_list: list[tuple[int, Path]] = []
@@ -727,7 +950,90 @@ async def _render_comic_sequence_with_qa(
         item["is_vid_1"] = False
         item["is_lipsynced_1"] = False
 
-    # Build verified stills pool ONLY AFTER Step C auto-redo so thumbnails NEVER receive a rejected pre-redo image!
+    # GATE 3 (Step C3): Pre-Assembly Media Graphics Integrity Check (catches corrupt/blank/frozen clips + audits Stage 0 GPU stills!)
+    pre_gpu_vision_list: list[tuple[int, Path]] = []
+    pre_gpu_topics: dict[int, str] = {}
+    broken_pre_items: list[tuple[dict[str, Any], str]] = []
+    for item in active_items:
+        a1 = item.get("asset_1")
+        is_v1 = bool(item.get("is_vid_1"))
+        ok_m, msg_m = check_media_graphics_integrity(
+            Path(a1) if a1 else Path(""),
+            is_video=is_v1,
+            expected_min_dur=1.2,
+            require_motion=is_v1,
+        )
+        if not ok_m:
+            broken_pre_items.append((item, msg_m))
+        elif gpu_direct_gen and item.get("img_1") and Path(item["img_1"]).exists():
+            # Also AI-Vision audit Stage 0 GPU stills (which intentionally bypassed Step C!)
+            pid_g = int(item["idx"]) * 10 + 1
+            pre_gpu_vision_list.append((pid_g, Path(item["img_1"])))
+            pre_gpu_topics[pid_g] = str(item["sc"].get("visual_prompt_1") or item["sc"].get("narration") or "")[:120]
+
+    if pre_gpu_vision_list:
+        gpu_verdicts = await ai_audit_comic_panels(
+            pre_gpu_vision_list, work_dir, gemini_model=gemini_model, panel_topics=pre_gpu_topics
+        )
+        for pid_g, v_info in gpu_verdicts.items():
+            if not v_info.get("pass", True):
+                s_idx_g = pid_g // 10
+                m_it = next((it for it in active_items if it["idx"] == s_idx_g), None)
+                if m_it and not any(x[0]["idx"] == s_idx_g for x in broken_pre_items):
+                    broken_pre_items.append((m_it, f"GPU Vision defect: {v_info.get('defect', '')} | fix: {v_info.get('fix_hint', '')}"))
+
+    if broken_pre_items:
+        note(
+            f"Pre-Assembly Graphics QA flagged {len(broken_pre_items)} scene(s) for surgical redo: "
+            + ", ".join(f"S{it['idx']}({rsn[:55]})" for it, rsn in broken_pre_items)
+        )
+        gpu_redo_items: list[dict[str, Any]] = []
+        for bad_it, rsn in broken_pre_items:
+            fix_hint = rsn.split("fix:")[-1].strip() if "fix:" in rsn else "clean photorealistic 35mm South Indian cinema shot, zero artifacts"
+            orig_vp = str(bad_it["sc"].get("visual_prompt_1") or story.title)
+            bad_it["sc"]["visual_prompt_1"] = f"{orig_vp}. FIX: {fix_hint[:90]}"
+            bad_it["redo_seed_offset"] = int(bad_it.get("redo_seed_offset") or 0) + 503
+            if use_lightning_batch and (bad_it.get("is_vid_1") or bad_it.get("needs_l4_stage0") or pure_animated_mode):
+                bad_it["is_vid_1"] = False
+                bad_it["is_lipsynced_1"] = False
+                bad_it["needs_l4_stage0"] = True
+                gpu_redo_items.append(bad_it)
+            else:
+                fresh = await acquire_realistic_scene_image(
+                    scene_prompt=bad_it["sc"]["visual_prompt_1"],
+                    character_bible=character_bible,
+                    stock_query=str(bad_it["sc"].get("stock_query_1") or "south indian cinema scene"),
+                    out_path=work_dir / f"preqa_redo_{prefix}_{bad_it['idx']:02d}.jpg",
+                    tracker=tracker,
+                    image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
+                    fallback_urls=story.image_urls,
+                    orientation=orientation,
+                    visual_style=config.get("visual_style", "realistic_cinema"),
+                    content_mode=config.get("content_mode", "pov_life_finance"),
+                )
+                if fresh and fresh.exists():
+                    bad_it["asset_1"] = fresh
+                    bad_it["img_1"] = fresh
+                    bad_it["is_vid_1"] = False
+                    bad_it["is_lipsynced_1"] = False
+        if gpu_redo_items:
+            note(f"Surgically re-rendering ONLY {len(gpu_redo_items)} flawed GPU scene(s) ({[it['idx'] for it in gpu_redo_items]}) on Lightning L40S...")
+            await animate_scenes_batch_lightning(
+                job_id=f"{job_id}_r0",
+                prefix=f"{prefix}r0",
+                active_items=gpu_redo_items,
+                work_dir=work_dir,
+                config=config,
+                tracker=tracker,
+                ai_video_budget=[len(gpu_redo_items)],
+                orientation=orientation,
+                pure_animated_mode=pure_animated_mode,
+                character_bible=character_bible,
+                generate_images_on_gpu=True,
+                animated_videos_out=animated_videos_out,
+            )
+
+    # Build verified stills pool ONLY AFTER Step C & C3 auto-redo so thumbnails NEVER receive a rejected pre-redo image!
     all_visual_stills: list[Path] = []
     for item in active_items:
         for sk in ("img_1", "img_2", "img_3"):
@@ -775,11 +1081,45 @@ async def _render_comic_sequence_with_qa(
     srt_path = build_srt_file(srt_entries, work_dir / f"{prefix}_subtitles.srt")
     concatenate_clips(clips, out_master, clip_durations=clip_durations, srt_path=srt_path, add_ambient_pad=True, smooth_xfade=True, bgm_mood=bgm_mood)
 
-    # Step E: Final Video QA Audit + Self-Healing Scene Redo Pass (up to 2 passes!)
-    for qa_pass in range(1, 3):
-        stream_ok, stream_rep = probe_video_and_audio_quality(out_master, width, height)
+    # GATE 4 (Step E): Final Rendered Master QA -> Surgical Redo ONLY Flawed Scene(s) -> Re-Test Loop (up to 3 passes!)
+    expected_total_dur = sum(it["seg_dur"] for it in active_items) - max(0, len(active_items) - 1) * XFADE_SEC
+    expected_min_dur = max(2.0, expected_total_dur - 1.5)
+    expected_max_dur = 59.8 if (max_total_sec is not None) else None
+    scene_narrations = {it["idx"]: str(it["sc"].get("caption_tanglish") or it["sc"].get("narration") or "") for it in active_items}
+    pure_cinema_set = {
+        it["idx"]
+        for it in active_items
+        if bool(it["sc"].get("skip_motion_beat") or not it["sc"].get("motion_beat") or it.get("is_lipsynced_1"))
+    }
+
+    qa_report: dict[str, Any] = {
+        "prefix": prefix,
+        "passed": False,
+        "passes_run": 0,
+        "stream_ok": False,
+        "graphics_ok": False,
+        "animated_ok": True,
+        "failed_scenes": [],
+        "critical_errors": [],
+        "redone_scenes": [],
+        "stream_report": {},
+        "frame_summary": "",
+    }
+    max_qa_passes = 3
+    for qa_pass in range(1, max_qa_passes + 1):
+        qa_report["passes_run"] = qa_pass
+        stream_ok, stream_rep = probe_video_and_audio_quality(
+            out_master,
+            width,
+            height,
+            expected_min_dur=expected_min_dur,
+            expected_max_dur=expected_max_dur,
+            check_ending_tail=True,
+        )
+        qa_report["stream_ok"] = stream_ok
+        qa_report["stream_report"] = stream_rep
         if not stream_ok:
-            note(f"FFprobe QA pass {qa_pass} found issues: {stream_rep.get('errors')}")
+            note(f"FFprobe/Audio/Ending QA pass {qa_pass} found issues: {stream_rep.get('errors')}")
 
         # Compute timeline offsets for frame extraction (accounting for XFADE_SEC overlaps)
         scene_ts: list[tuple[int, float, float]] = []
@@ -794,45 +1134,97 @@ async def _render_comic_sequence_with_qa(
             thumbnail_path=thumbnail_path if prefix == "short" or config.get("video_mode") == "long" else None,
             work_dir=work_dir,
             gemini_model=gemini_model,
+            scene_narrations=scene_narrations,
+            pure_cinema_scenes=pure_cinema_set,
         )
+        qa_report["graphics_ok"] = bool(frame_qa.get("ok", False))
+        qa_report["frame_summary"] = str(frame_qa.get("summary") or "")
+
+        # Verify pure_animated_mode actually got real AI-animated clips when GPU is configured (never silently upload slides!)
+        real_vid_scenes = sum(1 for it in active_items if it.get("is_vid_1"))
+        anim_ok = True
+        anim_err = ""
+        if pure_animated_mode and use_lightning_batch and real_vid_scenes == 0:
+            anim_ok = False
+            anim_err = f"{prefix}: 100% AI-Animated Cinema requested but 0/{len(active_items)} real animated GPU clips succeeded"
+        qa_report["animated_ok"] = anim_ok
+
         note(
-            f"Final QA Pass {qa_pass}: stream_ok={stream_ok} ({stream_rep.get('resolution')}, "
-            f"{stream_rep.get('bitrate_kbps')} kbps, audio={stream_rep.get('audio_mean_db')}dB) | {frame_qa['summary']}"
+            f"Final QA Pass {qa_pass}/{max_qa_passes}: stream_ok={stream_ok} ({stream_rep.get('resolution')}, "
+            f"{stream_rep.get('duration')}s, {stream_rep.get('bitrate_kbps')} kbps, audio={stream_rep.get('audio_mean_db')}dB) | "
+            f"graphics_ok={frame_qa['ok']} | anim_ok={anim_ok} ({real_vid_scenes}/{len(active_items)} vid) | {frame_qa['summary']}"
         )
 
-        failed = frame_qa.get("failed_scenes") or []
-        if stream_ok and not failed:
+        failed = list(frame_qa.get("failed_scenes") or [])
+        qa_report["failed_scenes"] = failed
+        crit_errs: list[str] = []
+        if not stream_ok:
+            crit_errs.extend(stream_rep.get("errors") or ["stream integrity check failed"])
+        if failed:
+            crit_errs.append(f"Flawed scene graphics in {prefix}: scenes {failed} ({frame_qa.get('summary', '')[:220]})")
+        if not frame_qa.get("thumbnail_ok", True):
+            crit_errs.append("Thumbnail failed rendered QA")
+        if not anim_ok and anim_err:
+            crit_errs.append(anim_err)
+        qa_report["critical_errors"] = crit_errs
+
+        if stream_ok and frame_qa["ok"] and anim_ok:
+            qa_report["passed"] = True
+            note(f"PRE-UPLOAD RENDER GATE PASSED on Pass {qa_pass}/{max_qa_passes}!")
             break
 
-        if qa_pass == 2:
+        if qa_pass >= max_qa_passes:
+            note(f"PRE-UPLOAD RENDER GATE STILL FLAGGED after {max_qa_passes} passes: {crit_errs}")
             break
 
-        # Auto-Redo failed scene(s) with targeted structural repairs based on defect type!
+        # SURGICAL REDO: Repair ONLY the flagged scene(s) based on exact defect type + Vision fix_hint, then re-test!
         defects_map = frame_qa.get("scene_defects") or {}
+        hints_map = frame_qa.get("scene_fix_hints") or {}
+        gpu_redo_pass: list[dict[str, Any]] = []
+        scenes_to_rerender: list[dict[str, Any]] = []
+
+        # If stream/ending failed without specific failed_scenes, re-render the last scene (or all scenes if corrupt)
+        if not failed and not stream_ok and active_items:
+            failed = [active_items[-1]["idx"]]
+
         for bad_idx in failed:
             match = next((it for it in active_items if it["idx"] == bad_idx), None)
             if not match:
                 continue
-            dtypes = defects_map.get(bad_idx, [])
-            note(f"Auto-redoing Scene {bad_idx} (defects={dtypes})...")
+            dtypes = defects_map.get(bad_idx, ["corrupt"])
+            fhint = hints_map.get(bad_idx, "photorealistic 35mm South Indian cinema shot, clean crisp details, zero artifacts")
+            note(f"Pass {qa_pass} -> Surgically redoing Scene {bad_idx} (defects={dtypes}, hint='{fhint[:70]}')...")
+            qa_report["redone_scenes"].append(bad_idx)
             match["sc"]["rule_tag"] = ""
             match["sc"]["rule_text"] = ""
-            # If a non-AI stock video slot failed QA, replace it with a clean still — NEVER downgrade a real
-            # Lightning L4 Wan 2.2 / LatentSync-1.6 talking video clip back to a static stock photo!
-            for v_slot, a_slot, i_slot, sq_k in (
-                ("is_vid_1", "asset_1", "img_1", "stock_query_1"),
-                ("is_vid_2", "asset_2", "img_2", "stock_query_2"),
-                ("is_vid_3", "asset_3", "img_3", "stock_query_1"),
-            ):
-                if a_slot == "asset_1" and (match.get("is_lipsynced_1") or (match.get("is_vid_1") and (pure_animated_mode or use_lightning_batch))):
-                    continue
-                if match.get(v_slot) or any(d in dtypes for d in ("corrupt", "clip")):
-                    if match.get(v_slot):
+
+            severe_visual_defect = any(d in dtypes for d in ("corrupt", "face", "mismatch", "watermark", "duplicate"))
+            if severe_visual_defect:
+                orig_vp = str(match["sc"].get("visual_prompt_1") or story.title)
+                match["sc"]["visual_prompt_1"] = f"{orig_vp}. FIX: {fhint[:95]}"
+                match["redo_seed_offset"] = int(match.get("redo_seed_offset") or 0) + (qa_pass * 777)
+
+            # Case 1: Lightning GPU animated scene with a severe visual defect -> surgically re-animate ONLY THIS 1 SCENE!
+            is_gpu_scene = bool(match.get("is_lipsynced_1") or (match.get("is_vid_1") and (pure_animated_mode or use_lightning_batch)))
+            if is_gpu_scene and severe_visual_defect and use_lightning_batch:
+                match["is_vid_1"] = False
+                match["is_lipsynced_1"] = False
+                match["needs_l4_stage0"] = True
+                gpu_redo_pass.append(match)
+            else:
+                for v_slot, a_slot, i_slot, sq_k in (
+                    ("is_vid_1", "asset_1", "img_1", "stock_query_1"),
+                    ("is_vid_2", "asset_2", "img_2", "stock_query_2"),
+                    ("is_vid_3", "asset_3", "img_3", "stock_query_1"),
+                ):
+                    if a_slot == "asset_1" and is_gpu_scene:
+                        continue
+                    if match.get(v_slot) or severe_visual_defect or ("clip" in dtypes):
                         fresh = await acquire_realistic_scene_image(
                             scene_prompt=str(match["sc"].get("visual_prompt_1") or story.title),
                             character_bible=character_bible,
                             stock_query=str(match["sc"].get(sq_k) or "south indian cinema scene"),
-                            out_path=work_dir / f"qa_heal_{prefix}_{bad_idx}_{a_slot}.jpg",
+                            out_path=work_dir / f"qa_heal_p{qa_pass}_{prefix}_{bad_idx}_{a_slot}.jpg",
                             tracker=tracker,
                             image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
                             fallback_urls=story.image_urls,
@@ -846,6 +1238,7 @@ async def _render_comic_sequence_with_qa(
                             match[v_slot] = False
                             if a_slot == "asset_1":
                                 match["is_lipsynced_1"] = False
+
             mb = match["sc"].get("motion_beat")
             if isinstance(mb, dict):
                 if "polarity" in dtypes and mb.get("kind") == "comparison_chart":
@@ -853,6 +1246,37 @@ async def _render_comic_sequence_with_qa(
                     mb["right_color"] = "#10b981"
                 if "face" in dtypes:
                     match["img_1_card_bg"] = None
+                if "tofu" in dtypes or "clip" in dtypes:
+                    audit_and_fix_storyboard({"scenes": [match["sc"]]}, is_short=False)
+            scenes_to_rerender.append(match)
+
+        # If 100% AI-Animated mode had 0 GPU clips on first attempt, retry Lightning GPU batch cleanly once!
+        if not anim_ok and use_lightning_batch and not gpu_redo_pass:
+            note(f"Retrying Lightning GPU batch for {prefix} (0 animated clips on pass {qa_pass})...")
+            gpu_redo_pass.extend(active_items)
+            for it_g in active_items:
+                it_g["is_vid_1"] = False
+                it_g["needs_l4_stage0"] = True
+                if it_g not in scenes_to_rerender:
+                    scenes_to_rerender.append(it_g)
+
+        if gpu_redo_pass:
+            await animate_scenes_batch_lightning(
+                job_id=f"{job_id}_p{qa_pass}",
+                prefix=f"{prefix}p{qa_pass}",
+                active_items=gpu_redo_pass,
+                work_dir=work_dir,
+                config=config,
+                tracker=tracker,
+                ai_video_budget=[len(gpu_redo_pass)],
+                orientation=orientation,
+                pure_animated_mode=pure_animated_mode,
+                character_bible=character_bible,
+                generate_images_on_gpu=True,
+                animated_videos_out=animated_videos_out,
+            )
+
+        for match in scenes_to_rerender:
             re_p, re_d = await _render_single_scene_clip(
                 sc=match["sc"],
                 idx=match["idx"],
@@ -886,7 +1310,8 @@ async def _render_comic_sequence_with_qa(
             bgm_mood=bgm_mood,
         )
 
-    return out_master, srt_entries, all_visual_stills
+    qa_report["redone_scenes"] = sorted(set(qa_report["redone_scenes"]))
+    return out_master, srt_entries, all_visual_stills, qa_report
 
 
 async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = False) -> dict[str, Any]:
@@ -976,21 +1401,19 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             local_db=local_db,
         )
 
-        log(f"Step 2/6: Writing {genre_meta['pipeline_kind']} screenplay + Pre-Render Font & Chart QA...")
+        log(f"Step 2/6: Writing {genre_meta['pipeline_kind']} screenplay + End-to-End Story & Conclusion QA Gate...")
         storyboard = await generate_storyboard(story, config)
         result["episode_summary"] = str(storyboard.get("episode_summary") or story.summary[:220])
         qa_notes = audit_and_fix_storyboard(storyboard, is_short=False)
         qa_notes.extend(audit_and_fix_storyboard(storyboard, is_short=True))
         if qa_notes:
-            log(f"Storyboard QA Auto-Fixes: {'; '.join(qa_notes)}")
+            log(f"Storyboard Font/Chart QA Auto-Fixes: {'; '.join(qa_notes)}")
 
         character_bible = str(storyboard.get("character_bible") or "")
-        scenes = storyboard.get("scenes", [])
-        short_scenes = storyboard.get("short_scenes", scenes[:6])
-        log(
-            f"Storyboard ready & verified: {len(scenes)} long scenes (~{len(scenes) * 3} visual beats), "
-            f"{len(short_scenes)} short scenes (0 missing glyphs, ZERO anchor images)."
-        )
+        strict_qa = bool(config.get("strict_pre_upload_qa", True))
+        story_qa_reports: dict[str, Any] = {}
+        gemini_model = str(config.get("gemini_model") or "gemini-3.1-flash-lite")
+        groq_model = str(config.get("groq_model") or "qwen/qwen3.8-27b")
 
         raw_ep_fmt = str(config.get("episode_format") or "auto_by_genre")
         effective_ep_fmt = str(config.get("effective_episode_format") or raw_ep_fmt)
@@ -998,8 +1421,51 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
         is_pure_animated = (visual_style == "animated_100") or is_legacy_animated_short
         if is_legacy_animated_short:
             video_mode = "short"
+
+        # GATE 1: End-to-End Story, Narration Flow & Conclusion Audit + Surgical Repair Loop (BEFORE TTS/GPU!)
+        if video_mode in ("long", "both"):
+            sq_long = await ai_audit_and_repair_storyboard(
+                storyboard,
+                story_title=story.title,
+                story_summary=story.summary,
+                genre_name=genre_meta["name"],
+                genre_kind=genre_meta["pipeline_kind"],
+                character_bible=character_bible,
+                is_short=False,
+                gemini_model=gemini_model,
+                groq_model=groq_model,
+                max_rounds=3,
+            )
+            story_qa_reports["long"] = sq_long
+            for snote in sq_long.get("notes") or []:
+                log(f"  [StoryQA Long] {snote}")
+
+        if video_mode in ("short", "both"):
+            sq_short = await ai_audit_and_repair_storyboard(
+                storyboard,
+                story_title=story.title,
+                story_summary=story.summary,
+                genre_name=genre_meta["name"],
+                genre_kind=genre_meta["pipeline_kind"],
+                character_bible=character_bible,
+                is_short=True,
+                gemini_model=gemini_model,
+                groq_model=groq_model,
+                max_rounds=3,
+            )
+            story_qa_reports["short"] = sq_short
+            for snote in sq_short.get("notes") or []:
+                log(f"  [StoryQA Short] {snote}")
+
+        scenes = storyboard.get("scenes", [])
+        short_scenes = storyboard.get("short_scenes", scenes[:6])
+        log(
+            f"Storyboard ready & Story-Gate audited: {len(scenes)} long scenes (~{len(scenes) * 3} visual beats), "
+            f"{len(short_scenes)} short scenes (0 missing glyphs, ZERO anchor images)."
+        )
+
         if is_pure_animated:
-            # 100% AI-Animated Visual Style: EVERY scene is real moving Wan 2.2 + LatentSync-1.6 video (zero slides/cards!)
+            # 100% AI-Animated Visual Style: EVERY scene is real moving LongCat-Avatar-1.6 video (zero slides/cards!)
             if len(short_scenes) > 7:
                 picks = [0, 1, 2, max(2, len(short_scenes) // 2), len(short_scenes) - 3, len(short_scenes) - 2, len(short_scenes) - 1]
                 short_scenes = [short_scenes[i] for i in dict.fromkeys(min(p, len(short_scenes) - 1) for p in picks)][:7]
@@ -1018,12 +1484,14 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
         long_animated_videos: list[tuple[Path, Path]] = []
         final_long_mp4: Path | None = None
         final_short_mp4: Path | None = None
+        render_qa_long: dict[str, Any] | None = None
+        render_qa_short: dict[str, Any] | None = None
 
         if video_mode in ("long", "both"):
             await report_status(job_id, {"status": "rendering_long_video", "logs": "\n".join(log_lines)}, local_db=local_db)
             log(f"Step 3/6: Rendering 1920x1080 Realistic Cinema video (pure_animated={is_pure_animated}, AI video clip budget={ai_video_budget[0]}) + AI Vision QA...")
             qa_long: list[str] = []
-            final_long_mp4, _, stills = await _render_comic_sequence_with_qa(
+            final_long_mp4, _, stills, render_qa_long = await _render_comic_sequence_with_qa(
                 job_id=job_id,
                 scenes=scenes,
                 character_bible=character_bible,
@@ -1048,7 +1516,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 f"(total animated={tracker.animated_clips_count}, Tamil lip-sync={tracker.lipsync_clips_count})."
             )
             if final_long_mp4 and final_long_mp4.exists():
-                log(f"Long-Form verified & rendered: {final_long_mp4.name} ({final_long_mp4.stat().st_size / (1024*1024):.2f} MB)")
+                log(f"Long-Form rendered (QA passed={render_qa_long.get('passed')}): {final_long_mp4.name} ({final_long_mp4.stat().st_size / (1024*1024):.2f} MB)")
 
         if video_mode in ("short", "both"):
             await report_status(job_id, {"status": "rendering_short_video", "logs": "\n".join(log_lines)}, local_db=local_db)
@@ -1066,7 +1534,7 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                 f"(pure_animated={is_pure_animated}, budget={short_ai_budget[0]}, reused_videos={len(long_animated_videos)})..."
             )
             short_animated_videos: list[tuple[Path, Path]] = []
-            final_short_mp4, _, stills_s = await _render_comic_sequence_with_qa(
+            final_short_mp4, _, stills_s, render_qa_short = await _render_comic_sequence_with_qa(
                 job_id=job_id,
                 scenes=short_scenes,
                 character_bible=character_bible,
@@ -1099,40 +1567,80 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
             for an in tracker.animation_notes[-6:]:
                 log(f"  [AI Video Detail] {an}")
             if final_short_mp4 and final_short_mp4.exists():
-                log(f"Short verified & rendered: {final_short_mp4.name} ({final_short_mp4.stat().st_size / (1024*1024):.2f} MB)")
+                log(f"Short rendered (QA passed={render_qa_short.get('passed')}): {final_short_mp4.name} ({final_short_mp4.stat().st_size / (1024*1024):.2f} MB)")
 
-        # High-CTR Genre-Aware Realistic Cinema Thumbnail + Tofu Check
+        # High-CTR Genre-Aware Realistic Cinema Thumbnail + Strict Graphics Audit & Redo Loop
         left_comic = all_comic_stills[0] if len(all_comic_stills) >= 1 else None
         right_comic = all_comic_stills[min(1, len(all_comic_stills) - 1)] if len(all_comic_stills) >= 2 else None
         is_pov_vs = genre_meta.get("pipeline_kind") == "pov_narrative"
         brand_suf = "POV" if is_pov_vs else genre_meta.get("short_name", "")
-        thumb_path = render_youtube_thumbnail(
-            work_dir / "thumbnail.jpg",
-            headline=storyboard.get("thumbnail_headline", story.title[:36]),
-            left_comic_path=left_comic,
-            right_comic_path=right_comic,
-            left_badge=storyboard.get("thumbnail_left_badge", ""),
-            right_badge=storyboard.get("thumbnail_right_badge", ""),
-            accent_color=accent_color,
-            channel_name=channel_name,
-            show_vs=is_pov_vs,
-            brand_suffix=brand_suf,
-        )
-        ok_th, msg_th = detect_tofu_boxes_in_png(thumb_path)
-        if not ok_th:
-            log(f"Thumbnail QA flagged ({msg_th}) — regenerating clean thumbnail...")
+        thumb_path = work_dir / "thumbnail.jpg"
+        thumb_ok = False
+        thumb_msg = ""
+        for th_try in range(1, 3):
+            if th_try == 1:
+                hl = storyboard.get("thumbnail_headline", story.title[:36])
+                lb = storyboard.get("thumbnail_left_badge", "")
+                rb = storyboard.get("thumbnail_right_badge", "")
+                lc, rc = left_comic, right_comic
+            else:
+                hl = transliterate_tamil_to_tanglish(story.title)[:32]
+                lb = genre_meta.get("short_name", "HIGHLIGHT").upper()[:16]
+                rb = f"PART {episode_number}" if episode_number > 0 else "EXPLAINED"
+                lc = all_comic_stills[-1] if len(all_comic_stills) >= 1 else left_comic
+                rc = all_comic_stills[len(all_comic_stills) // 2] if len(all_comic_stills) >= 2 else right_comic
             thumb_path = render_youtube_thumbnail(
                 work_dir / "thumbnail.jpg",
-                headline=story.title[:32],
-                left_comic_path=left_comic,
-                right_comic_path=right_comic,
-                left_badge=genre_meta.get("short_name", "HIGHLIGHT").upper()[:16],
-                right_badge=f"PART {episode_number}" if episode_number > 0 else "EXPLAINED",
+                headline=hl,
+                left_comic_path=lc,
+                right_comic_path=rc,
+                left_badge=lb,
+                right_badge=rb,
                 accent_color=accent_color,
                 channel_name=channel_name,
                 show_vs=is_pov_vs,
                 brand_suffix=brand_suf,
             )
+            ok_th, msg_th = check_frame_image_health(thumb_path)
+            thumb_ok, thumb_msg = ok_th, msg_th
+            if ok_th:
+                break
+            log(f"Thumbnail QA pass {th_try} flagged ({msg_th}) — regenerating clean thumbnail...")
+
+        # =========================================================================
+        # STRICT MASTER PRE-UPLOAD QUALITY GATE (Story + Conclusion + Graphics + Audio + Thumbnail!)
+        # Upload to YouTube ONLY when EVERY check passes! Otherwise block upload cleanly!
+        # =========================================================================
+        gate_failures: list[str] = []
+        for sk_k, sq_rep in story_qa_reports.items():
+            if not sq_rep.get("passed", False):
+                gate_failures.append(f"Story/Conclusion QA ({sk_k}): {'; '.join(sq_rep.get('issues') or ['incomplete arc'])}")
+        if render_qa_long is not None and not render_qa_long.get("passed", False):
+            gate_failures.append(f"Long Video QA: {'; '.join(render_qa_long.get('critical_errors') or ['render QA failed'])}")
+        if render_qa_short is not None and not render_qa_short.get("passed", False):
+            gate_failures.append(f"Short Video QA: {'; '.join(render_qa_short.get('critical_errors') or ['render QA failed'])}")
+        if not thumb_ok:
+            gate_failures.append(f"Thumbnail QA: {thumb_msg}")
+
+        master_qa_report: dict[str, Any] = {
+            "passed": len(gate_failures) == 0,
+            "strict_pre_upload_qa": strict_qa,
+            "story_qa": story_qa_reports,
+            "render_qa_long": render_qa_long,
+            "render_qa_short": render_qa_short,
+            "thumbnail_ok": thumb_ok,
+            "thumbnail_note": thumb_msg,
+            "gate_failures": gate_failures,
+        }
+        result["qa_passed"] = master_qa_report["passed"]
+
+        if master_qa_report["passed"]:
+            log(
+                "PRE-UPLOAD MASTER QUALITY GATE PASSED 100%: "
+                "End-to-End Story & Conclusion=OK | Narration/Audio=OK | Graphics/Frames=OK | Thumbnail=OK!"
+            )
+        else:
+            log(f"PRE-UPLOAD MASTER QUALITY GATE FAILED ({len(gate_failures)} issue(s)): {' | '.join(gate_failures)}")
 
         if dry_run:
             preview_dir = BASE_DIR / "preview_artifacts"
@@ -1143,10 +1651,29 @@ async def run_pipeline(job_id: str, config: dict[str, Any], *, local_db: bool = 
                     shutil.copy2(p, preview_dir / p.name)
                     staged.append(p.name)
             (preview_dir / "storyboard.json").write_text(json.dumps(storyboard, ensure_ascii=False, indent=2), encoding="utf-8")
-            log(f"Step 5/6: Dry-run enabled — staged verified preview for GitHub Actions download: {', '.join(staged)} (auto-deletes in 1 day).")
+            (preview_dir / "qa_report.json").write_text(json.dumps(master_qa_report, ensure_ascii=False, indent=2), encoding="utf-8")
+            staged.append("qa_report.json")
+            log(
+                f"Step 5/6: Dry-run enabled — staged preview ({', '.join(staged)}) | "
+                f"Pre-Upload QA Gate={'PASSED' if master_qa_report['passed'] else 'FAILED (would block YouTube upload!)'}."
+            )
+        elif strict_qa and not master_qa_report["passed"]:
+            # STRICT BLOCKER: NEVER publish a flawed video to YouTube! Stage media + qa_report.json for inspection instead!
+            preview_dir = BASE_DIR / "preview_artifacts"
+            preview_dir.mkdir(parents=True, exist_ok=True)
+            for p in (final_long_mp4, final_short_mp4, thumb_path):
+                if p and p.exists():
+                    shutil.copy2(p, preview_dir / p.name)
+            (preview_dir / "storyboard.json").write_text(json.dumps(storyboard, ensure_ascii=False, indent=2), encoding="utf-8")
+            (preview_dir / "qa_report.json").write_text(json.dumps(master_qa_report, ensure_ascii=False, indent=2), encoding="utf-8")
+            raise RuntimeError(
+                "PRE-UPLOAD QUALITY GATE BLOCKED YOUTUBE UPLOAD (flaws remained after automated surgical redos — "
+                "broken video was NOT uploaded to YouTube; staged in preview_artifacts/qa_report.json): "
+                + " | ".join(gate_failures)
+            )
         else:
             await report_status(job_id, {"status": "uploading_youtube", "logs": "\n".join(log_lines)}, local_db=local_db)
-            log("Step 5/6: Uploading AI-verified video to YouTube with containsSyntheticMedia=true...")
+            log("Step 5/6: Pre-Upload Gate PASSED — Uploading 100% verified video to YouTube with containsSyntheticMedia=true...")
             token_json = os.getenv("YOUTUBE_TOKEN_JSON", "").strip()
             if not token_json and local_db:
                 from app.database import get_youtube_auth

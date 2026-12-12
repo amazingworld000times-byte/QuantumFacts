@@ -54,6 +54,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "youtube_privacy": "private",
     "youtube_category_id": "27",                    # 27 = Education (Top RPM for Tamil Finance/POV!)
     "contains_synthetic_media": True,
+    "strict_pre_upload_qa": True,                   # Studio V10.1: Strict Story+Conclusion+Graphics QA Gate -> Redo flaws -> Upload ONLY on 100% PASS!
     "delete_source_after_upload": True,
     "channel_display_name": "QuantumFacts",
     "default_hashtags": "#QuantumFacts #TamilFinance #POV #TamilStory #MoneyLessonsTamil #SIP",

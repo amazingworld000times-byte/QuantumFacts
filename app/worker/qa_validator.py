@@ -24,6 +24,13 @@ EXPENSE_WORDS_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Trailing connectors / unfinished tokens that indicate a narration got cut off mid-sentence
+_DANGLING_TAIL_RE = re.compile(
+    r"(,|;|:|\s[-—]\s*|\b(and|but|so|because|then|when|if|or|that|which|with)\s*|"
+    r"(மற்றும்|ஆனால்|ஏன்னா|ஏனென்றால்|அப்போ|அதனால|இல்லனா|என்றால்|போது)\s*)$",
+    re.IGNORECASE,
+)
+
 
 def _has_tamil_in_card_text(text: str) -> bool:
     return any("\u0B80" <= ch <= "\u0BFF" for ch in (text or ""))
@@ -80,7 +87,6 @@ def transliterate_tamil_to_tanglish(text: str) -> str:
         elif ch == _TA_PULLI:
             i += 1
         elif "\u0B80" <= ch <= "\u0BFF":
-            # Any rare Tamil symbol/number
             i += 1
         else:
             out.append(ch)
@@ -116,13 +122,81 @@ def _extract_json(text: str) -> dict[str, Any]:
     return json.loads(cleaned)
 
 
+async def _call_llm_qa_json(
+    prompt: str,
+    *,
+    preferred_model: str = "gemini-3.1-flash-lite",
+    groq_model: str = "qwen/qwen3.8-27b",
+    max_tokens: int = 4096,
+) -> dict[str, Any]:
+    """Text LLM QA helper with automatic Gemini -> Groq fallback so Story QA never silently skips."""
+    last_err: Exception | None = None
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if gemini_key:
+        models = list(dict.fromkeys([preferred_model, "gemini-3.1-flash-lite", "gemini-3-flash-preview"]))
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            for mdl in models:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={gemini_key}"
+                payload = {
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {
+                        "temperature": 0.2,
+                        "maxOutputTokens": max_tokens,
+                        "responseMimeType": "application/json",
+                    },
+                }
+                for attempt in range(2):
+                    try:
+                        resp = await client.post(url, json=payload)
+                        if resp.status_code == 200:
+                            txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                            return _extract_json(txt)
+                        last_err = RuntimeError(f"Gemini QA ({mdl}) HTTP {resp.status_code}: {resp.text[:160]}")
+                        if resp.status_code in (429, 500, 503):
+                            await asyncio.sleep(2.0 * (attempt + 1))
+                            continue
+                        break
+                    except Exception as exc:
+                        last_err = exc
+                        await asyncio.sleep(1.5)
+
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    if groq_key:
+        url = "https://api.groq.com/openai/v1/chat/completions"
+        headers = {"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"}
+        for mdl in list(dict.fromkeys([groq_model, "qwen/qwen3.8-27b", "openai/gpt-oss-120b"])):
+            try:
+                async with httpx.AsyncClient(timeout=45.0) as client:
+                    resp = await client.post(
+                        url,
+                        headers=headers,
+                        json={
+                            "model": mdl,
+                            "temperature": 0.2,
+                            "max_tokens": max_tokens,
+                            "messages": [
+                                {"role": "system", "content": "Return ONLY a valid raw JSON object matching the exact schema."},
+                                {"role": "user", "content": prompt},
+                            ],
+                        },
+                    )
+                    if resp.status_code == 200:
+                        return _extract_json(resp.json()["choices"][0]["message"]["content"])
+                    last_err = RuntimeError(f"Groq QA ({mdl}) HTTP {resp.status_code}: {resp.text[:160]}")
+            except Exception as exc:
+                last_err = exc
+
+    raise RuntimeError(f"All LLM QA providers unavailable: {last_err}")
+
+
 def audit_and_fix_storyboard(storyboard: dict[str, Any], *, is_short: bool = False) -> list[str]:
     """
     Deterministic Pre-Render QA Audit & Auto-Repair on Storyboard:
       1. Fixes inverted financial chart color polarity (Expenses -> higher_is_better=False).
       2. Converts any accidental Tamil script inside Pillow-rendered cards/charts/rules/thumbnails to
          crisp Romanized Tanglish + ₹ AND strips any unrenderable symbols -> ZERO '□□□' tofu boxes!
-      3. Verifies non-abrupt narrative arc metadata cleanly.
+      3. Replaces accidental US dollar visual props with Indian ₹500 rupee notes in visual prompts.
+      4. Ensures every scene's narration & caption_tanglish are populated cleanly.
     """
     notes: list[str] = []
     list_key = "short_scenes" if is_short else "scenes"
@@ -136,6 +210,25 @@ def audit_and_fix_storyboard(storyboard: dict[str, Any], *, is_short: bool = Fal
             notes.append(f"Normalized {k} to crisp Latin/Tanglish + ₹ for 100% safe font rendering")
 
     for idx, sc in enumerate(scenes, start=1):
+        nar = " ".join(str(sc.get("narration") or "").split()).strip()
+        if nar:
+            sc["narration"] = nar
+        if not str(sc.get("caption_tanglish") or "").strip() and nar:
+            sc["caption_tanglish"] = transliterate_tamil_to_tanglish(nar)
+            notes.append(f"Scene {idx}: synthesized missing caption_tanglish from narration")
+
+        # Enforce authentic Indian rupee props in visual prompts (never US dollar bills for ₹ stories!)
+        for pk in ("visual_prompt_1", "visual_prompt_2", "visual_prompt_3", "comic_prompt_1", "comic_prompt_2", "visual_prompt"):
+            pv = str(sc.get(pk) or "")
+            if pv and re.search(r"\b(us dollars?|dollar bills?|green bills?|usd cash)\b", pv, flags=re.IGNORECASE):
+                sc[pk] = re.sub(
+                    r"\b(us dollars?|dollar bills?|green bills?|usd cash)\b",
+                    "Indian 500 rupee notes",
+                    pv,
+                    flags=re.IGNORECASE,
+                )
+                notes.append(f"Scene {idx} {pk}: replaced US dollar bills with Indian 500 rupee notes")
+
         for fk in ("caption_tanglish", "metric_label", "metric_value", "rule_tag", "rule_text"):
             val = str(sc.get(fk) or "")
             fixed, chg = _clean_card_field(val)
@@ -179,6 +272,381 @@ def audit_and_fix_storyboard(storyboard: dict[str, Any], *, is_short: bool = Fal
     return notes
 
 
+def audit_story_structure_deterministic(
+    scenes: list[dict[str, Any]],
+    *,
+    is_short: bool = False,
+) -> list[dict[str, Any]]:
+    """
+    Deterministic End-to-End Story & Narration Integrity Check (zero API cost):
+      - Verifies scene count, non-empty narration, visual prompt, non-duplicated consecutive scenes.
+      - Flags any scene whose narration cuts off mid-sentence (dangling comma/colon/conjunction/unclosed quote).
+      - Flags if the FINAL scene is missing or too short/truncated to deliver a conclusion.
+    Returns list of issue dicts: [{"scene_number": int, "issue_type": str, "problem": str}]
+    """
+    issues: list[dict[str, Any]] = []
+    min_scenes = 3 if is_short else 4
+    if len(scenes) < min_scenes:
+        issues.append(
+            {
+                "scene_number": max(1, len(scenes)),
+                "issue_type": "missing_conclusion",
+                "problem": f"Too few scenes ({len(scenes)} < {min_scenes}) for a complete beginning-middle-conclusion arc.",
+            }
+        )
+        return issues
+
+    prev_tokens: set[str] = set()
+    for idx, sc in enumerate(scenes, start=1):
+        nar = " ".join(str(sc.get("narration") or "").split()).strip()
+        vp1 = str(sc.get("visual_prompt_1") or sc.get("comic_prompt_1") or sc.get("visual_prompt") or "").strip()
+        words = nar.split()
+        if len(nar) < 12 or len(words) < 3:
+            issues.append(
+                {
+                    "scene_number": idx,
+                    "issue_type": "abrupt_narration",
+                    "problem": f"Scene {idx} narration is empty or far too short ('{nar}').",
+                }
+            )
+            continue
+
+        # Detect abrupt cutoffs (dangling comma/colon/conjunction/dash or unclosed quote)
+        if _DANGLING_TAIL_RE.search(nar):
+            issues.append(
+                {
+                    "scene_number": idx,
+                    "issue_type": "abrupt_narration",
+                    "problem": f"Scene {idx} narration ends abruptly on a dangling connector/punctuation: '...{nar[-45:]}'",
+                }
+            )
+        elif nar.count('"') % 2 == 1:
+            issues.append(
+                {
+                    "scene_number": idx,
+                    "issue_type": "abrupt_narration",
+                    "problem": f"Scene {idx} narration has an unclosed quotation mark (possible LLM truncation).",
+                }
+            )
+
+        if len(vp1) < 15:
+            issues.append(
+                {
+                    "scene_number": idx,
+                    "issue_type": "visual_mismatch",
+                    "problem": f"Scene {idx} missing concrete visual_prompt_1.",
+                }
+            )
+
+        # Duplicate narration check across consecutive scenes
+        cur_tokens = {w.lower().strip(".,!?…\"'") for w in words if len(w) >= 3}
+        if prev_tokens and cur_tokens:
+            overlap = len(prev_tokens & cur_tokens) / max(1, min(len(prev_tokens), len(cur_tokens)))
+            if overlap >= 0.82 and len(cur_tokens) >= 4:
+                issues.append(
+                    {
+                        "scene_number": idx,
+                        "issue_type": "continuity",
+                        "problem": f"Scene {idx} repeats nearly identical narration from Scene {idx - 1}.",
+                    }
+                )
+        prev_tokens = cur_tokens
+
+    # Final scene must end cleanly (never dangling mid-thought) and have substance for a conclusion
+    last_nar = " ".join(str(scenes[-1].get("narration") or "").split()).strip()
+    if last_nar and last_nar[-1] not in ".!?…\"')।":
+        # Auto-check if it's just missing terminal period vs genuinely truncated mid-phrase
+        if len(last_nar.split()) < 4 or _DANGLING_TAIL_RE.search(last_nar):
+            issues.append(
+                {
+                    "scene_number": len(scenes),
+                    "issue_type": "missing_conclusion",
+                    "problem": f"Final scene ends without proper closing sentence: '...{last_nar[-50:]}'",
+                }
+            )
+
+    return issues
+
+
+async def ai_audit_and_repair_storyboard(
+    storyboard: dict[str, Any],
+    *,
+    story_title: str,
+    story_summary: str,
+    genre_name: str,
+    genre_kind: str,
+    character_bible: str = "",
+    is_short: bool = False,
+    gemini_model: str = "gemini-3.1-flash-lite",
+    groq_model: str = "qwen/qwen3.8-27b",
+    max_rounds: int = 3,
+) -> dict[str, Any]:
+    """
+    GATE 1 — End-to-End Story, Narration Flow & Conclusion Quality Gate (Audit -> Surgical Repair -> Re-Audit!):
+      - Audits the COMPLETE scene list (Hook -> Middle -> Climax/Twist -> Clear Conclusion).
+      - Detects abrupt/truncated narration, missing conclusion/verdict/punchline, broken scene transitions,
+        and visual-to-narration mismatches.
+      - Surgically repairs ONLY the flawed scene(s) (or rewrites/adds a satisfying conclusion!) and RE-AUDITS
+        until 100% PASS (up to max_rounds passes).
+    Returns: {"passed": bool, "rounds": int, "repaired_scenes": list[int], "issues": list[str], "notes": list[str]}
+    """
+    list_key = "short_scenes" if is_short else "scenes"
+    seq_label = "SHORT" if is_short else "LONG"
+    notes: list[str] = []
+    repaired_all: list[int] = []
+    last_issues: list[str] = []
+
+    for rnd in range(1, max_rounds + 1):
+        scenes = storyboard.get(list_key) or []
+        if not scenes:
+            return {
+                "passed": False,
+                "rounds": rnd,
+                "repaired_scenes": repaired_all,
+                "issues": [f"{seq_label}: storyboard has 0 scenes"],
+                "notes": notes,
+            }
+
+        fix_notes = audit_and_fix_storyboard(storyboard, is_short=is_short)
+        if fix_notes:
+            notes.extend(fix_notes[:6])
+
+        det_issues = audit_story_structure_deterministic(scenes, is_short=is_short)
+        scene_digest_lines: list[str] = []
+        for idx, sc in enumerate(scenes, start=1):
+            spk = str(sc.get("speaker") or "Narrator").strip()
+            nar = str(sc.get("narration") or "").strip()
+            tan = str(sc.get("caption_tanglish") or "").strip()
+            vp1 = str(sc.get("visual_prompt_1") or sc.get("visual_prompt") or "").strip()
+            scene_digest_lines.append(
+                f"Scene {idx} [speaker={spk}, words={len(nar.split())}]:\n"
+                f"  narration_ta: {nar}\n"
+                f"  tanglish: {tan[:160]}\n"
+                f"  visual_prompt_1: {vp1[:180]}"
+            )
+        digest = "\n".join(scene_digest_lines)
+
+        audit_prompt = f"""You are the Head Story Editor & Quality Gate Auditor for a viral Tamil YouTube channel.
+Audit this COMPLETE {seq_label} screenplay from Scene 1 to Scene {len(scenes)} BEFORE production!
+
+GENRE: {genre_name} ({genre_kind})
+TOPIC: {story_title}
+PREMISE: {story_summary[:260]}
+CHARACTER BIBLE: {character_bible[:350]}
+
+COMPLETE SCREENPLAY:
+{digest}
+
+STRICT END-TO-END QUALITY CRITERIA (FAIL if ANY critical flaw exists):
+1. COMPLETE NARRATIVE ARC & CONCLUSION: Does the story flow cleanly from Hook -> Development -> Climax/Twist -> SATISFYING CONCLUSION?
+   - For comedy_skit: The final scene (or climax + final scene) MUST deliver a clear twist verdict / punchline / closing reaction so the skit feels complete and funny (do NOT fail if the final scene cleanly delivers the verdict & punchline in 1 crisp closing line!).
+   - For story_drama: MUST resolve the conflict/miracle/mystery cleanly with an emotional or shocking complete ending!
+   - For pov_narrative / documentary_info: MUST deliver a clear final verdict, takeaway lesson, or complete closing summary (NEVER stop mid-explanation!).
+2. ZERO ABRUPT NARRATION: Every single scene MUST be complete, natural spoken Tamil sentences — NO mid-sentence cutoffs, NO sudden unexplained jumps, NO repeated scenes.
+3. VISUAL-STORY ALIGNMENT: Every scene's visual_prompt_1 MUST depict the exact action/character/setting being spoken about (authentic South Indian setting & Indian ₹500 notes if money appears, NEVER US dollar bills or off-topic scenes).
+
+Return ONLY valid JSON:
+{{
+  "story_pass": true,
+  "has_complete_arc": true,
+  "has_satisfying_conclusion": true,
+  "no_abrupt_narration": true,
+  "visuals_match_story": true,
+  "overall_verdict": "1-sentence QA summary",
+  "flawed_scenes": [
+    {{
+      "scene_number": 7,
+      "issue_type": "abrupt_narration|missing_conclusion|continuity|visual_mismatch",
+      "problem": "Exact concise description of what is wrong",
+      "fix_instruction": "Exact instruction to rewrite ONLY this scene cleanly"
+    }}
+  ]
+}}"""
+
+        ai_flaws: list[dict[str, Any]] = []
+        story_pass = True
+        verdict_txt = "Deterministic structure check passed"
+        try:
+            ares = await _call_llm_qa_json(
+                audit_prompt,
+                preferred_model=gemini_model,
+                groq_model=groq_model,
+                max_tokens=2048,
+            )
+            story_pass = bool(
+                ares.get("story_pass", True)
+                and ares.get("has_complete_arc", True)
+                and ares.get("has_satisfying_conclusion", True)
+                and ares.get("no_abrupt_narration", True)
+                and ares.get("visuals_match_story", True)
+            )
+            verdict_txt = str(ares.get("overall_verdict") or "")
+            raw_flaws = ares.get("flawed_scenes") or []
+            if isinstance(raw_flaws, list):
+                for fl in raw_flaws:
+                    if isinstance(fl, dict) and int(fl.get("scene_number") or 0) >= 1:
+                        ai_flaws.append(fl)
+            if not story_pass and not ai_flaws:
+                # If overall failed (e.g. weak conclusion) without naming a scene, target the final scene!
+                ai_flaws.append(
+                    {
+                        "scene_number": len(scenes),
+                        "issue_type": "missing_conclusion",
+                        "problem": verdict_txt or "Final scene lacks a complete satisfying conclusion.",
+                        "fix_instruction": "Rewrite the final scene so it delivers a complete, punchy, unforgettable conclusion/verdict/takeaway matching the genre.",
+                    }
+                )
+        except Exception as exc:
+            logger.warning("[StoryQA/%s] AI Story Editor round %d unavailable (%s) — relying on deterministic checks", seq_label, rnd, exc)
+            notes.append(f"{seq_label} StoryQA round {rnd}: AI audit fallback ({str(exc)[:90]})")
+
+        combined_flaws: dict[int, dict[str, Any]] = {}
+        for di in det_issues:
+            sn = max(1, min(len(scenes), int(di["scene_number"])))
+            combined_flaws[sn] = {
+                "scene_number": sn,
+                "issue_type": di["issue_type"],
+                "problem": di["problem"],
+                "fix_instruction": "Fix incomplete/abrupt narration into complete natural spoken Tamil ending cleanly with proper conclusion/continuity.",
+            }
+        for af in ai_flaws:
+            sn = max(1, min(len(scenes), int(af.get("scene_number") or len(scenes))))
+            if sn in combined_flaws:
+                combined_flaws[sn]["problem"] += f"; {af.get('problem', '')}"
+                combined_flaws[sn]["fix_instruction"] = str(af.get("fix_instruction") or combined_flaws[sn]["fix_instruction"])
+            else:
+                combined_flaws[sn] = {
+                    "scene_number": sn,
+                    "issue_type": str(af.get("issue_type") or "continuity"),
+                    "problem": str(af.get("problem") or "Narrative or visual flaw"),
+                    "fix_instruction": str(af.get("fix_instruction") or "Repair this scene cleanly to fit the story arc."),
+                }
+
+        if not combined_flaws and story_pass:
+            notes.append(f"{seq_label} Story & Conclusion Gate PASSED (round {rnd}): {verdict_txt or 'Complete arc & clean narration'}")
+            return {
+                "passed": True,
+                "rounds": rnd,
+                "repaired_scenes": sorted(set(repaired_all)),
+                "issues": [],
+                "notes": notes,
+            }
+
+        last_issues = [f"Scene {sn} ({f['issue_type']}): {f['problem']}" for sn, f in sorted(combined_flaws.items())]
+        notes.append(f"{seq_label} StoryQA round {rnd} flagged {len(combined_flaws)} flaw(s): {'; '.join(last_issues[:3])}")
+
+        if rnd == max_rounds:
+            break
+
+        # SURGICAL REPAIR: Rewrite ONLY the flagged scene(s) while keeping all passing scenes 100% intact!
+        target_nums = sorted(combined_flaws.keys())
+        word_rule = (
+            "STRICTLY 5-8 spoken Tamil words (~3.0-3.7s) for crisp Short pacing!"
+            if is_short
+            else ("30-55 spoken Tamil words" if genre_kind in ("comedy_skit", "story_drama") else "60-85 spoken Tamil words")
+        )
+        flaw_spec = json.dumps([combined_flaws[n] for n in target_nums], ensure_ascii=False, indent=2)
+        repair_prompt = f"""You are repairing ONLY the flagged flawed scene(s) ({target_nums}) in this {seq_label} Tamil screenplay so the story flows seamlessly from Scene 1 to a COMPLETE, SATISFYING CONCLUSION with ZERO abrupt narration and PERFECT visual alignment!
+
+GENRE: {genre_name} ({genre_kind})
+TOPIC: {story_title}
+CHARACTER BIBLE (keep exact recurring outfits & faces): {character_bible[:400]}
+
+CURRENT FULL SCREENPLAY (for context — keep unflagged scenes identical!):
+{digest}
+
+FLAGGED FLAWS TO FIX RIGHT NOW:
+{flaw_spec}
+
+REPAIR RULES:
+- Return repaired scene objects ONLY for scene_number in {target_nums}.
+- Every repaired scene MUST have complete, natural colloquial Tamil sentences ({word_rule}) ending cleanly with proper punctuation (., !, ?).
+- NEVER prefix 'narration' with the speaker name.
+- If the final scene (Scene {len(scenes)}) is in {target_nums}, you MAY switch its `speaker` & `speaker_voice_role` (for example, to the Judge/Authority delivering the final twist verdict & closer!), AND if the story still needs one extra closing reaction/verdict beat after Scene {len(scenes)}, you may ALSO include `"append_conclusion_scene"` (1 extra closing scene, optional, null if Scene {len(scenes)} already concludes completely)!
+- 'caption_tanglish' MUST be clean readable Latin/Tanglish + ₹ matching 'narration' verbatim (ZERO Tamil Unicode inside caption_tanglish!).
+- 'visual_prompt_1' MUST describe a photorealistic 35mm medium-wide 3/4 South Indian Tamil live-action movie shot matching the character_bible & spoken line (use Indian ₹500 rupee notes if money appears — NEVER US dollars, NEVER passport mugshot!).
+
+Return ONLY valid JSON:
+{{
+  "repaired_scenes": [
+    {{
+      "scene_number": <int>,
+      "speaker": "<exact character name>",
+      "speaker_voice_role": "<elder_male|authority_male|cheeky_male|normal_male|warm_female|energetic_female or empty>",
+      "emotion": "<shocked_hook|pov_emotional|curious_question|dramatic_twist|excited_reveal|wisdom_rule|punchy_outro>",
+      "narration": "<complete natural spoken Tamil>",
+      "caption_tanglish": "<clean Latin/Tanglish + ₹>",
+      "visual_prompt_1": "<photorealistic 35mm medium-wide 3/4 cinema shot matching narration>",
+      "visual_prompt_2": "<distinct photorealistic reaction/reverse-shot>"
+    }}
+  ],
+  "append_conclusion_scene": null
+}}"""
+        try:
+            rres = await _call_llm_qa_json(
+                repair_prompt,
+                preferred_model=gemini_model,
+                groq_model=groq_model,
+                max_tokens=3072,
+            )
+            fixed_list = rres.get("repaired_scenes") or []
+            applied = 0
+            for item in fixed_list:
+                if not isinstance(item, dict):
+                    continue
+                sn = int(item.get("scene_number") or 0)
+                if 1 <= sn <= len(scenes):
+                    dst = scenes[sn - 1]
+                    for k in ("narration", "caption_tanglish", "visual_prompt_1", "visual_prompt_2", "speaker", "speaker_voice_role", "emotion"):
+                        v = str(item.get(k) or "").strip()
+                        if v:
+                            dst[k] = v
+                    # Keep legacy aliases in sync
+                    if dst.get("visual_prompt_1"):
+                        dst["visual_prompt"] = dst["visual_prompt_1"]
+                        dst["comic_prompt_1"] = dst["visual_prompt_1"]
+                        dst["comic_scene_prompt"] = dst["visual_prompt_1"]
+                    if dst.get("visual_prompt_2"):
+                        dst["comic_prompt_2"] = dst["visual_prompt_2"]
+                    repaired_all.append(sn)
+                    applied += 1
+            extra_end = rres.get("append_conclusion_scene")
+            max_scenes_cap = 8 if is_short else 18
+            if isinstance(extra_end, dict) and str(extra_end.get("narration") or "").strip() and len(scenes) < max_scenes_cap:
+                new_sn = len(scenes) + 1
+                new_sc = dict(scenes[-1])
+                new_sc["scene_number"] = new_sn
+                for k in ("narration", "caption_tanglish", "visual_prompt_1", "visual_prompt_2", "speaker", "speaker_voice_role", "emotion"):
+                    v = str(extra_end.get(k) or "").strip()
+                    if v:
+                        new_sc[k] = v
+                if new_sc.get("visual_prompt_1"):
+                    new_sc["visual_prompt"] = new_sc["visual_prompt_1"]
+                    new_sc["comic_prompt_1"] = new_sc["visual_prompt_1"]
+                    new_sc["comic_scene_prompt"] = new_sc["visual_prompt_1"]
+                if new_sc.get("visual_prompt_2"):
+                    new_sc["comic_prompt_2"] = new_sc["visual_prompt_2"]
+                scenes.append(new_sc)
+                repaired_all.append(new_sn)
+                applied += 1
+            audit_and_fix_storyboard(storyboard, is_short=is_short)
+            notes.append(f"{seq_label} StoryQA round {rnd}: surgically repaired {applied} scene(s) ({sorted(set(repaired_all))}) — re-auditing...")
+        except Exception as rep_exc:
+            notes.append(f"{seq_label} StoryQA repair error: {str(rep_exc)[:120]}")
+            break
+
+    # Final deterministic safety check after loop
+    final_det = audit_story_structure_deterministic(storyboard.get(list_key) or [], is_short=is_short)
+    passed_final = len(final_det) == 0 and len(last_issues) == 0
+    return {
+        "passed": passed_final,
+        "rounds": max_rounds,
+        "repaired_scenes": sorted(set(repaired_all)),
+        "issues": last_issues or [f"Scene {d['scene_number']}: {d['problem']}" for d in final_det],
+        "notes": notes,
+    }
+
+
 def detect_tofu_boxes_in_png(png_path: Path) -> tuple[bool, str]:
     """
     Fast OpenCV structural check for missing-font tofu boxes ('□□□'):
@@ -204,8 +672,6 @@ def detect_tofu_boxes_in_png(png_path: Path) -> tuple[bool, str]:
                 bw_roi = bw[y : y + h, x : x + w] > 0
                 inner = gray[y + 3 : max(y + 4, y + h - 3), x + 3 : max(x + 4, x + w - 3)]
                 if inner.size > 0 and float(inner.mean()) < 72.0 and float(roi.mean()) > float(inner.mean()) + 20.0:
-                    # Distinguish true 90-degree rectangular tofu boxes ('□') from rounded digits/letters ('0', 'O', 'D', '8'):
-                    # Real tofu boxes have ALL 4 sharp bright corners AND >=85% continuous straight border edges!
                     corners_ok = (
                         bool(bw_roi[:2, :2].any())
                         and bool(bw_roi[:2, -2:].any())
@@ -230,6 +696,93 @@ def detect_tofu_boxes_in_png(png_path: Path) -> tuple[bool, str]:
         if len(row_matches) >= 3:
             return False, f"Detected {len(row_matches)} missing-font tofu boxes near y={by}"
     return True, "no tofu boxes"
+
+
+def check_frame_image_health(img_path: Path) -> tuple[bool, str]:
+    """
+    Deterministic OpenCV visual health audit for any rendered frame or still image:
+      - Unreadable / zero-byte / tiny resolution (< 320px)
+      - Solid black, blown-out pure white, or flat uniform corrupted frame
+      - Missing-font tofu boxes ('□□□')
+    """
+    if not img_path or not img_path.exists():
+        return False, "frame file missing"
+    if img_path.stat().st_size < 3_000:
+        return False, f"frame file too tiny ({img_path.stat().st_size} B)"
+    img = cv2.imread(str(img_path))
+    if img is None:
+        return False, "unreadable/corrupted image"
+    h, w = img.shape[:2]
+    if w < 320 or h < 320:
+        return False, f"resolution too low ({w}x{h})"
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    mean_v = float(gray.mean())
+    std_v = float(gray.std())
+    if mean_v < 8.5:
+        return False, f"solid black / dark corrupt frame (mean={mean_v:.1f})"
+    if mean_v > 248.0:
+        return False, f"blown-out white frame (mean={mean_v:.1f})"
+    if std_v < 7.5:
+        return False, f"flat/blank corrupted frame (std={std_v:.1f})"
+    ok_tofu, tofu_msg = detect_tofu_boxes_in_png(img_path)
+    if not ok_tofu:
+        return False, tofu_msg
+    return True, f"ok ({w}x{h}, mean={mean_v:.0f}, std={std_v:.0f})"
+
+
+def check_media_graphics_integrity(
+    media_path: Path,
+    *,
+    is_video: bool = False,
+    expected_min_dur: float = 1.2,
+    require_motion: bool = True,
+) -> tuple[bool, str]:
+    """
+    Deterministic graphics integrity audit for acquired scene assets (images OR AI-animated MP4 clips):
+      - For images: checks health, resolution, non-blank, non-corrupt, zero tofu boxes.
+      - For videos: samples 3 timestamps (15%, 50%, 85%), checks zero black/corrupt frames AND real motion!
+    """
+    if not media_path or not media_path.exists():
+        return False, "media missing"
+    if not is_video:
+        return check_frame_image_health(media_path)
+
+    cap = cv2.VideoCapture(str(media_path))
+    if not cap.isOpened():
+        return False, "unreadable video stream"
+    try:
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+        n_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        vw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        vh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        if vw < 320 or vh < 320:
+            return False, f"video resolution too low ({vw}x{vh})"
+        dur = (n_frames / fps) if (fps > 1.0 and n_frames > 0) else 0.0
+        if dur < expected_min_dur:
+            return False, f"video too short ({dur:.2f}s < {expected_min_dur:.2f}s)"
+
+        samples: list[np.ndarray] = []
+        for frac in (0.15, 0.50, 0.85):
+            f_idx = max(0, min(max(0, n_frames - 1), int(n_frames * frac)))
+            cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
+            ok_r, frame = cap.read()
+            if not ok_r or frame is None:
+                return False, f"corrupted/unreadable frame at {int(frac * 100)}%"
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            m, s = float(gray.mean()), float(gray.std())
+            if m < 8.5 or m > 248.0 or s < 7.5:
+                return False, f"blank/corrupt video frame at {int(frac * 100)}% (mean={m:.1f}, std={s:.1f})"
+            samples.append(cv2.resize(gray, (160, 160)))
+
+        if require_motion and len(samples) >= 3:
+            diff_a = float(np.mean(np.abs(samples[0].astype(np.float32) - samples[1].astype(np.float32))))
+            diff_b = float(np.mean(np.abs(samples[1].astype(np.float32) - samples[2].astype(np.float32))))
+            max_diff = max(diff_a, diff_b)
+            if max_diff < 0.55:
+                return False, f"frozen/static video clip (max frame diff={max_diff:.2f})"
+        return True, f"video ok ({vw}x{vh}, {dur:.2f}s)"
+    finally:
+        cap.release()
 
 
 def build_labeled_contact_sheet(
@@ -270,39 +823,77 @@ def build_labeled_contact_sheet(
 
 
 async def _call_gemini_vision(sheet_jpg: Path, prompt: str, preferred_model: str = "gemini-3.1-flash-lite") -> dict[str, Any]:
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key or not sheet_jpg.exists():
-        raise RuntimeError("Gemini Vision unavailable")
+    """
+    AI Vision QA Caller with automatic multi-provider resilience:
+      1. Gemini Vision (preferred_model -> gemini-3.1-flash-lite -> gemini-3-flash-preview)
+      2. Automatic Groq Vision fallback (meta-llama/llama-4-scout-17b-16e-instruct) if Gemini hits 429/quota!
+    """
+    if not sheet_jpg or not sheet_jpg.exists():
+        raise RuntimeError("Contact sheet missing")
     b64 = base64.b64encode(sheet_jpg.read_bytes()).decode("ascii")
-    models = list(dict.fromkeys([preferred_model, "gemini-3.1-flash-lite", "gemini-3-flash-preview"]))
+    last_err: Exception | None = None
 
-    async with httpx.AsyncClient(timeout=45.0) as client:
-        for mdl in models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}"
-            payload = {
-                "contents": [
-                    {
-                        "parts": [
-                            {"text": prompt},
-                            {"inlineData": {"mimeType": "image/jpeg", "data": b64}},
-                        ]
-                    }
-                ],
-                "generationConfig": {"temperature": 0.15, "responseMimeType": "application/json"},
-            }
-            for attempt in range(2):
-                try:
-                    resp = await client.post(url, json=payload)
-                    if resp.status_code == 200:
-                        txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-                        return _extract_json(txt)
-                    if resp.status_code in (429, 500, 503):
-                        await asyncio.sleep(2.0 * (attempt + 1))
-                        continue
-                    break
-                except Exception:
-                    await asyncio.sleep(1.5)
-    raise RuntimeError("Gemini Vision QA unavailable")
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if api_key:
+        models = list(dict.fromkeys([preferred_model, "gemini-3.1-flash-lite", "gemini-3-flash-preview"]))
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            for mdl in models:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}"
+                payload = {
+                    "contents": [
+                        {
+                            "parts": [
+                                {"text": prompt},
+                                {"inlineData": {"mimeType": "image/jpeg", "data": b64}},
+                            ]
+                        }
+                    ],
+                    "generationConfig": {"temperature": 0.15, "responseMimeType": "application/json"},
+                }
+                for attempt in range(2):
+                    try:
+                        resp = await client.post(url, json=payload)
+                        if resp.status_code == 200:
+                            txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                            return _extract_json(txt)
+                        last_err = RuntimeError(f"Gemini Vision ({mdl}) HTTP {resp.status_code}")
+                        if resp.status_code in (429, 500, 503):
+                            await asyncio.sleep(2.0 * (attempt + 1))
+                            continue
+                        break
+                    except Exception as exc:
+                        last_err = exc
+                        await asyncio.sleep(1.5)
+
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    if groq_key:
+        try:
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                resp = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": "meta-llama/llama-4-scout-17b-16e-instruct",
+                        "temperature": 0.15,
+                        "max_tokens": 1600,
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": prompt},
+                                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                                ],
+                            }
+                        ],
+                    },
+                )
+                if resp.status_code == 200:
+                    return _extract_json(resp.json()["choices"][0]["message"]["content"])
+                last_err = RuntimeError(f"Groq Vision HTTP {resp.status_code}: {resp.text[:160]}")
+        except Exception as exc:
+            last_err = exc
+
+    raise RuntimeError(f"AI Vision QA unavailable: {last_err}")
 
 
 async def ai_audit_comic_panels(
@@ -314,19 +905,35 @@ async def ai_audit_comic_panels(
 ) -> dict[int, dict[str, Any]]:
     """
     Sends EVERY acquired visual frame (AI stills, stock photos & video poster frames!) in 6-tile contact sheets
-    to Gemini Vision AI to catch:
+    to AI Vision (Gemini + Groq fallback) to catch:
       - Web browser screenshots, receipts, newspaper scans, black 'WARNING' slates, slide decks
-      - Off-topic toys, figurines, framed paintings, or irrelevant images
+      - Off-topic toys, figurines, framed paintings, US dollar bills in Indian ₹ scenes, or irrelevant images
       - Garbled/gibberish AI text or prominent watermarks
-      - Cropped heads, deformed faces, or low-res blurry/corrupt frames
+      - Cropped heads, deformed faces/hands, extra limbs, or low-res blurry/corrupt frames
     Returns mapping: {panel_id: {"pass": bool, "defect": str, "fix_hint": str}}
     """
     verdicts: dict[int, dict[str, Any]] = {}
-    if not panel_paths or not os.getenv("GEMINI_API_KEY", "").strip():
+    if not panel_paths:
         return verdicts
 
-    for b_idx in range(0, len(panel_paths), 6):
-        batch = panel_paths[b_idx : b_idx + 6]
+    # Local deterministic pre-check first (catches black/corrupt/tofu frames instantly!)
+    valid_for_vision: list[tuple[int, Path]] = []
+    for pid, p in panel_paths:
+        ok_loc, msg_loc = check_frame_image_health(p)
+        if not ok_loc:
+            verdicts[pid] = {
+                "pass": False,
+                "defect": f"Local OpenCV defect: {msg_loc}",
+                "fix_hint": "Regenerate crisp well-lit photorealistic 35mm South Indian cinema scene with clear subject",
+            }
+        else:
+            valid_for_vision.append((pid, p))
+
+    if not valid_for_vision or not (os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GROQ_API_KEY", "").strip()):
+        return verdicts
+
+    for b_idx in range(0, len(valid_for_vision), 6):
+        batch = valid_for_vision[b_idx : b_idx + 6]
         labeled = [(f"PANEL_{pid}", p) for pid, p in batch]
         sheet_path = work_dir / f"qa_comic_sheet_{b_idx // 6}.jpg"
         sheet = build_labeled_contact_sheet(labeled, sheet_path, cols=3, tile_w=540, tile_h=400)
@@ -335,16 +942,16 @@ async def ai_audit_comic_panels(
         panel_ids_str = ", ".join(str(pid) for pid, _ in batch)
         topic_lines = ""
         if panel_topics:
-            items_t = [f"- PANEL_{pid}: expected scene -> {panel_topics.get(pid, '')[:110]}" for pid, _ in batch if panel_topics.get(pid)]
+            items_t = [f"- PANEL_{pid}: expected scene -> {panel_topics.get(pid, '')[:120]}" for pid, _ in batch if panel_topics.get(pid)]
             if items_t:
                 topic_lines = "\nINTENDED SCENE CONTEXT:\n" + "\n".join(items_t) + "\n"
-        prompt = f"""You are a strict Film Director auditing HIGH-RESOLUTION PHOTOREALISTIC CINEMATIC visuals for a viral YouTube storytelling channel.
+        prompt = f"""You are a strict Film Director auditing HIGH-RESOLUTION PHOTOREALISTIC CINEMATIC visuals for a viral South Indian Tamil YouTube channel.
 Inspect every labeled tile ({panel_ids_str}) in the attached contact sheet.{topic_lines}
 FAIL any tile that violates ANY of these criteria:
-1. Contains a web browser screenshot, newspaper/document scan, receipt, presentation slide, black 'WARNING' / title-card text screen, or prominent stock watermark / gibberish text.
-2. Shows an absurd off-topic object (e.g. a plastic toy/figurine, cartoon mascot, framed museum painting, unrelated moon/astronomy clip, or clipart) instead of a realistic human/city/home/office/lifestyle scene.
-3. Human face is severely deformed, has fused eyes/extra fingers, or the top of the person's eyes/face is badly cut off.
-4. Extremely blurry, heavily pixelated, or nearly blank black/white frame.
+1. Contains a web browser screenshot, newspaper/document scan, receipt, presentation slide, black 'WARNING' / title-card text screen, or prominent stock watermark / gibberish alien text.
+2. Shows an absurd off-topic object (plastic toy/figurine, cartoon mascot, unrelated stock photo, or US dollar bills when Indian rupees ₹ are expected).
+3. Human face or hands are severely deformed (melted eyes/mouth, double head, grotesque extra limbs/fingers) or the top of the person's eyes/face is badly cut off.
+4. Extremely blurry, corrupted glitch artifact, or nearly blank black/white frame.
 
 Return ONLY valid JSON:
 {{
@@ -363,21 +970,41 @@ Return ONLY valid JSON:
                         "fix_hint": str(item.get("fix_hint") or ""),
                     }
         except Exception as exc:
-            logger.debug("AI Comic Panel Vision Audit skipped cleanly (%s)", exc)
+            logger.warning("AI Comic Panel Vision Audit skipped (%s)", exc)
         finally:
             sheet_path.unlink(missing_ok=True)
     return verdicts
+
+
+def _probe_audio_segment_db(video_path: Path, *, ss: float | None = None, dur: float = 20.0) -> tuple[float, float]:
+    cmd = ["ffmpeg"]
+    if ss is not None and ss > 0.0:
+        cmd.extend(["-ss", f"{ss:.2f}"])
+    cmd.extend(["-i", str(video_path), "-t", f"{dur:.2f}", "-af", "volumedetect", "-f", "null", "-"])
+    aproc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    m_mean = re.search(r"mean_volume:\s*([-0-9.]+)\s*dB", aproc.stderr)
+    m_max = re.search(r"max_volume:\s*([-0-9.]+)\s*dB", aproc.stderr)
+    mean_db = float(m_mean.group(1)) if m_mean else -99.0
+    max_db = float(m_max.group(1)) if m_max else -99.0
+    return mean_db, max_db
 
 
 def probe_video_and_audio_quality(
     video_path: Path,
     expected_w: int,
     expected_h: int,
+    *,
+    expected_min_dur: float | None = None,
+    expected_max_dur: float | None = None,
+    check_ending_tail: bool = True,
 ) -> tuple[bool, dict[str, Any]]:
     """
-    Deterministic FFprobe + FFmpeg Audio Level Audit:
-      - Verifies exact resolution (1920x1080 or 1080x1920), 30fps, H.264 stream, high bitrate
-      - Verifies audio stream is present, audible (mean_volume > -42 dB) & non-zero duration
+    Deterministic FFprobe + FFmpeg Audio & Ending Integrity Audit:
+      - Verifies exact resolution (1920x1080 or 1080x1920), H.264 stream, high bitrate (>=500 kbps)
+      - Verifies audio stream is audible both at start AND near the conclusion (catches mid-video audio dropouts!)
+      - Verifies total duration meets expected_min_dur (proves zero truncated narration / dropped ending!)
+        and <= expected_max_dur (e.g. <= 59.5s for YouTube Shorts)
+      - Verifies the final frame (~0.7s before end) is visually intact (not black/corrupt)
     """
     report: dict[str, Any] = {"ok": False, "errors": []}
     if not video_path or not video_path.exists():
@@ -418,23 +1045,46 @@ def probe_video_and_audio_quality(
         if bitrate_kbps < 500:
             report["errors"].append(f"Bitrate too low ({bitrate_kbps:.0f} kbps)")
 
+    if expected_min_dur is not None and dur < expected_min_dur:
+        report["errors"].append(
+            f"Video truncated early ({dur:.2f}s < expected {expected_min_dur:.2f}s — narration/conclusion may be cut off)"
+        )
+    if expected_max_dur is not None and dur > expected_max_dur:
+        report["errors"].append(
+            f"Video exceeds max duration ({dur:.2f}s > {expected_max_dur:.2f}s)"
+        )
+
     if not a_stream:
         report["errors"].append("No audio stream")
     else:
-        aproc = subprocess.run(
-            ["ffmpeg", "-i", str(video_path), "-t", "20", "-af", "volumedetect", "-f", "null", "-"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        m_mean = re.search(r"mean_volume:\s*([-0-9.]+)\s*dB", aproc.stderr)
-        m_max = re.search(r"max_volume:\s*([-0-9.]+)\s*dB", aproc.stderr)
-        mean_db = float(m_mean.group(1)) if m_mean else -99.0
-        max_db = float(m_max.group(1)) if m_max else -99.0
+        mean_db, max_db = _probe_audio_segment_db(video_path, ss=0.0, dur=20.0)
         report["audio_mean_db"] = mean_db
         report["audio_max_db"] = max_db
         if mean_db < -42.0:
-            report["errors"].append(f"Audio nearly silent (mean={mean_db} dB)")
+            report["errors"].append(f"Audio nearly silent at start (mean={mean_db} dB)")
+        # Also audit final segment audio (catches abrupt audio dropout before conclusion!)
+        if check_ending_tail and dur > 12.0:
+            tail_ss = max(0.0, dur - 8.0)
+            tail_mean, _ = _probe_audio_segment_db(video_path, ss=tail_ss, dur=7.5)
+            report["audio_tail_mean_db"] = tail_mean
+            if tail_mean < -46.0:
+                report["errors"].append(f"Audio dropped out / silent near ending (tail mean={tail_mean} dB)")
+
+    if check_ending_tail and dur >= 1.5 and v_stream:
+        end_frame_p = video_path.parent / f"_qa_end_{video_path.stem}.jpg"
+        try:
+            t_end = max(0.2, dur - 0.85)
+            subprocess.run(
+                ["ffmpeg", "-y", "-ss", f"{t_end:.2f}", "-i", str(video_path), "-vframes", "1", str(end_frame_p)],
+                capture_output=True,
+                timeout=20,
+            )
+            if end_frame_p.exists():
+                ok_ef, msg_ef = check_frame_image_health(end_frame_p)
+                if not ok_ef:
+                    report["errors"].append(f"Ending frame defect at {t_end:.2f}s: {msg_ef}")
+        finally:
+            end_frame_p.unlink(missing_ok=True)
 
     report["ok"] = len(report["errors"]) == 0
     return report["ok"], report
@@ -447,21 +1097,47 @@ async def ai_audit_rendered_video_frames(
     thumbnail_path: Path | None,
     work_dir: Path,
     gemini_model: str = "gemini-3.1-flash-lite",
+    scene_narrations: dict[int, str] | None = None,
+    pure_cinema_scenes: set[int] | None = None,
 ) -> dict[str, Any]:
     """
-    Extracts key frames from BOTH the Comic beat & Motion-Graphic beat of every scene + Thumbnail,
-    runs local OpenCV tofu detection, AND sends contact sheets to Gemini Vision Final QA Auditor!
-    Returns {"ok": bool, "failed_scenes": list[int], "thumbnail_ok": bool, "summary": str}
+    GATE 4 — Strict Final Rendered Video Graphics, Caption, Animation & Thumbnail QA Auditor:
+      1. Extracts 2 settled frames per scene (VISUAL + CHART or START_ACTION + MID_SPEECH) + FINAL_END + THUMBNAIL.
+      2. Runs deterministic OpenCV checks on EVERY frame:
+           - Zero missing-font tofu boxes ('□□□')
+           - Zero black / white / flat / corrupted frames
+           - Zero accidentally frozen duplicate scenes back-to-back
+      3. Runs AI Vision Audit (Gemini Vision + automatic Groq Vision fallback!) on contact sheets with
+         scene narration context to catch graphics glitches, gibberish text, clipped captions, inverted charts,
+         deformed faces/hands, watermarks, US dollar props, or severe visual mismatch.
+    Returns:
+      {
+        "ok": bool,
+        "vision_audited": bool,
+        "failed_scenes": list[int],
+        "scene_defects": dict[int, list[str]],
+        "scene_fix_hints": dict[int, str],
+        "thumbnail_ok": bool,
+        "summary": str,
+      }
     """
     summary_notes: list[str] = []
     failed_scenes: set[int] = set()
     scene_defects: dict[int, list[str]] = {}
+    scene_fix_hints: dict[int, str] = {}
     thumbnail_ok = True
+    vision_audited = False
+    pure_set = pure_cinema_scenes or set()
 
     extracted: list[tuple[str, Path]] = []
+    scene_thumbs_gray: list[tuple[int, np.ndarray]] = []
+
     for s_num, t0, dur in scene_timestamps:
-        # Sample settled Realistic visual beat (20%) and settled Motion-Graphic beat (74% — after bars finish growing!)
-        for sub_lbl, frac in ((f"S{s_num}_VISUAL", 0.20), (f"S{s_num}_CHART", 0.74)):
+        if s_num in pure_set:
+            sample_specs = ((f"S{s_num}_VISUAL", 0.25), (f"S{s_num}_MID", 0.72))
+        else:
+            sample_specs = ((f"S{s_num}_VISUAL", 0.20), (f"S{s_num}_CHART", 0.74))
+        for sub_lbl, frac in sample_specs:
             t_sample = max(0.2, t0 + dur * frac)
             f_out = work_dir / f"qa_frame_{sub_lbl}.jpg"
             subprocess.run(
@@ -469,22 +1145,44 @@ async def ai_audit_rendered_video_frames(
                 capture_output=True,
                 timeout=20,
             )
-            if f_out.exists():
-                ok_tofu, tofu_msg = detect_tofu_boxes_in_png(f_out)
-                if not ok_tofu:
-                    failed_scenes.add(s_num)
-                    scene_defects.setdefault(s_num, []).append("tofu")
-                    summary_notes.append(f"{sub_lbl}: {tofu_msg}")
-                extracted.append((sub_lbl, f_out))
+            if not f_out.exists():
+                failed_scenes.add(s_num)
+                scene_defects.setdefault(s_num, []).append("corrupt")
+                summary_notes.append(f"{sub_lbl}: failed to decode video frame at {t_sample:.2f}s")
+                continue
+
+            ok_hp, hp_msg = check_frame_image_health(f_out)
+            if not ok_hp:
+                failed_scenes.add(s_num)
+                dtype = "tofu" if "tofu" in hp_msg.lower() else "corrupt"
+                scene_defects.setdefault(s_num, []).append(dtype)
+                scene_fix_hints[s_num] = "Regenerate crisp clean visual frame with zero corruption or missing glyphs"
+                summary_notes.append(f"{sub_lbl}: {hp_msg}")
+            elif sub_lbl.endswith("_VISUAL"):
+                im_g = cv2.imread(str(f_out), cv2.IMREAD_GRAYSCALE)
+                if im_g is not None:
+                    scene_thumbs_gray.append((s_num, cv2.resize(im_g, (160, 160))))
+            extracted.append((sub_lbl, f_out))
+
+    # Detect accidentally frozen/identical consecutive scenes
+    for k in range(1, len(scene_thumbs_gray)):
+        prev_s, prev_g = scene_thumbs_gray[k - 1]
+        cur_s, cur_g = scene_thumbs_gray[k]
+        diff = float(np.mean(np.abs(prev_g.astype(np.float32) - cur_g.astype(np.float32))))
+        if diff < 1.8:
+            failed_scenes.add(cur_s)
+            scene_defects.setdefault(cur_s, []).append("duplicate")
+            scene_fix_hints[cur_s] = f"Generate a completely distinct camera angle and scene visual different from Scene {prev_s}"
+            summary_notes.append(f"S{cur_s}_VISUAL: nearly identical/frozen duplicate of Scene {prev_s} (diff={diff:.2f})")
 
     if thumbnail_path and thumbnail_path.exists():
-        ok_tofu, tofu_msg = detect_tofu_boxes_in_png(thumbnail_path)
-        if not ok_tofu:
+        ok_th, th_msg = check_frame_image_health(thumbnail_path)
+        if not ok_th:
             thumbnail_ok = False
-            summary_notes.append(f"THUMBNAIL: {tofu_msg}")
+            summary_notes.append(f"THUMBNAIL: {th_msg}")
         extracted.append(("THUMBNAIL", thumbnail_path))
 
-    if extracted and os.getenv("GEMINI_API_KEY", "").strip():
+    if extracted and (os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GROQ_API_KEY", "").strip()):
         for b_idx in range(0, len(extracted), 6):
             batch = extracted[b_idx : b_idx + 6]
             sheet_p = work_dir / f"qa_final_sheet_{b_idx // 6}.jpg"
@@ -492,29 +1190,51 @@ async def ai_audit_rendered_video_frames(
             if not sheet:
                 continue
             labels_str = ", ".join(lbl for lbl, _ in batch)
-            prompt = f"""You are a senior YouTube Video QA Engineer auditing final rendered video frames + thumbnail ({labels_str}).
-NOTE: Tiles labeled '*_CHART' intentionally display a centered dark translucent info/chart card over a heavily blurred dark background — that is normal design, NOT face covering!
-Inspect EVERY frame strictly for these REAL CRITICAL flaws:
-1. TOFU / MISSING FONT BOXES: Any rectangular empty boxes like '□□□' or broken glyphs in titles, bars, overlays, or bottom captions.
-2. EDGE CLIPPING: Important headline or caption text clipped/cut off past the left or right edge of the frame.
-3. WRONG CHART POLARITY: Comparison chart where an Expense/Cost/EMI bar is RED-vs-GREEN backwards (e.g. 'New Car Expense ₹29K' green instead of red, OR negative debt green, OR zero savings red).
-4. SEVERE FACE OBSCURING OR LOW-RES CORRUPTION ON VISUAL/THUMB: On '*_VISUAL' or 'THUMBNAIL' tiles, an unblurred person's eyes/face is directly covered by a huge text box, badly cropped at top, or severely blurry/corrupted.
+            nar_lines = ""
+            if scene_narrations:
+                seen_s: set[int] = set()
+                n_items: list[str] = []
+                for lbl, _ in batch:
+                    m = re.search(r"S(\d+)", lbl)
+                    if m:
+                        sn = int(m.group(1))
+                        if sn not in seen_s and scene_narrations.get(sn):
+                            seen_s.add(sn)
+                            n_items.append(f"- Scene {sn} narration: {scene_narrations[sn][:110]}")
+                if n_items:
+                    nar_lines = "\nSPOKEN SCENE CONTEXT:\n" + "\n".join(n_items) + "\n"
+
+            prompt = f"""You are a senior YouTube Quality Gate Engineer performing FINAL PRE-UPLOAD INSPECTION on rendered video frames + thumbnail ({labels_str}).{nar_lines}
+NOTE: Tiles labeled '*_CHART' intentionally display a centered dark translucent info/chart card over a blurred background — that is normal design, NOT face covering!
+Inspect EVERY tile strictly and flag ONLY REAL CRITICAL flaws that would hurt viewer quality:
+1. TOFU / BROKEN TEXT / GIBBERISH: Empty missing-font boxes ('□□□'), garbled/alien AI text, or stock watermarks in graphics, overlays, or captions.
+2. CAPTION / OVERLAY GRAPHICS ERROR: Headline, badge, or bottom subtitle text cut off past the left/right frame edge, unreadable collision, or badly corrupted graphic overlay.
+3. WRONG CHART POLARITY: Comparison chart where an Expense/Cost/EMI bar is green instead of red, or savings/profit bar is inverted.
+4. SEVERE VISUAL / FACE / PROP CORRUPTION: On '*_VISUAL', '*_MID', or 'THUMBNAIL' tiles — grotesque melted/deformed face, smeared 2D mouth patch, extra limbs, blank/corrupt frame, US dollar bills shown for Indian ₹ rupees, or a completely absurd off-topic image (e.g., screenshot, slide, toy, unrelated skyline) contradicting the spoken scene.
 
 Return ONLY valid JSON:
 {{
   "overall_pass": true,
   "issues": [
-    {{"label": "<exact label like S2_CHART or THUMBNAIL>", "severity": "critical|minor", "defect_type": "tofu|clip|polarity|face|corrupt", "defect": "..."}}
+    {{
+      "label": "<exact label like S2_VISUAL, S3_CHART, or THUMBNAIL>",
+      "severity": "critical|minor",
+      "defect_type": "tofu|clip|polarity|face|corrupt|mismatch|watermark",
+      "defect": "concise description of the critical flaw",
+      "fix_hint": "concise visual fix instruction"
+    }}
   ]
 }}"""
             try:
                 res = await _call_gemini_vision(sheet, prompt, preferred_model=gemini_model)
+                vision_audited = True
                 for iss in res.get("issues") or []:
                     if str(iss.get("severity", "")).lower() == "critical":
                         lbl = str(iss.get("label") or "").upper()
-                        dtype = str(iss.get("defect_type") or "other").lower()
+                        dtype = str(iss.get("defect_type") or "corrupt").lower()
                         defect = str(iss.get("defect") or "")
-                        summary_notes.append(f"{lbl}: {defect}")
+                        fhint = str(iss.get("fix_hint") or "")
+                        summary_notes.append(f"{lbl} [{dtype}]: {defect}")
                         if "THUMB" in lbl:
                             thumbnail_ok = False
                         m = re.search(r"S(\d+)", lbl)
@@ -522,8 +1242,11 @@ Return ONLY valid JSON:
                             sn = int(m.group(1))
                             failed_scenes.add(sn)
                             scene_defects.setdefault(sn, []).append(dtype)
+                            if fhint:
+                                scene_fix_hints[sn] = fhint
             except Exception as exc:
-                logger.debug("Gemini Vision Final Video QA skipped cleanly (%s)", exc)
+                logger.warning("AI Vision Final Video QA unavailable for batch %d (%s)", b_idx // 6, exc)
+                summary_notes.append(f"Vision QA batch {b_idx // 6} fallback: {str(exc)[:80]}")
             finally:
                 sheet_p.unlink(missing_ok=True)
 
@@ -534,10 +1257,12 @@ Return ONLY valid JSON:
     ok_all = (len(failed_scenes) == 0) and thumbnail_ok
     return {
         "ok": ok_all,
+        "vision_audited": vision_audited,
         "failed_scenes": sorted(failed_scenes),
         "scene_defects": scene_defects,
+        "scene_fix_hints": scene_fix_hints,
         "thumbnail_ok": thumbnail_ok,
         "summary": "; ".join(summary_notes)
         if summary_notes
-        else "ALL FRAMES PASSED AI & FONT AUDIT (0 missing glyphs, crisp alignment & polarity)",
+        else f"ALL FRAMES PASSED PRE-UPLOAD GRAPHICS & FONT AUDIT (vision={vision_audited}, 0 defects)",
     }

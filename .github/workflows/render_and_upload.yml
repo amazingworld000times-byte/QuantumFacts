@@ -108,8 +108,8 @@ jobs:
             python -m app.worker.run_job --job-id "$JOB_ID"
           fi
 
-      - name: Upload Preview Video to GitHub Actions (Dry Run Only — Auto-Deletes in 1 Day)
-        if: ${{ inputs.dry_run == 'true' && success() }}
+      - name: Upload Preview or QA-Blocked Inspection Bundle (Auto-Deletes in 1 Day)
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: preview-${{ inputs.job_id || github.run_id }}

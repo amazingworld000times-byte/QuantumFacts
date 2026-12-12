@@ -711,6 +711,7 @@ def concatenate_clips(
         total_dur = probe_media_duration(raw_merged)
         bgm_wav = generate_genre_bgm_wav(out_mp4.parent / f"{out_mp4.stem}_bgm.wav", total_dur, mood=bgm_mood)
         bgm_vol = "0.09" if bgm_mood == "comedy_jaunty" else "0.11"
+        fade_st = max(0.5, total_dur - 0.50)
         try:
             cmd = [
                 "ffmpeg", "-y",
@@ -718,7 +719,8 @@ def concatenate_clips(
                 "-i", str(bgm_wav),
                 "-filter_complex",
                 f"[1:a]volume={bgm_vol}[bgm];"
-                "[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-15:TP=-1.5:LRA=8[aout]",
+                f"[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2,"
+                f"loudnorm=I=-15:TP=-1.5:LRA=8,afade=t=out:st={fade_st:.2f}:d=0.45[aout]",
                 "-map", "0:v",
                 "-map", "[aout]",
                 "-c:v", "copy",

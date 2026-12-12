@@ -468,7 +468,7 @@ async def animate_scenes_batch_lightning(
                 "num_frames": 93,
                 "num_inference_steps": 8,
                 "guidance_scale": 1.0,
-                "seed": 42 + idx * 17,
+                "seed": 42 + idx * 17 + int(it.get("redo_seed_offset") or 0),
             }
         )
         item_by_id[sid] = it
