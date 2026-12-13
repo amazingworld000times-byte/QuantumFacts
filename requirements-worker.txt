@@ -14,3 +14,4 @@ google-auth-oauthlib==1.2.1
 google-api-python-client==2.159.0
 google-cloud-texttospeech==2.24.0
 lightning-sdk==2026.12.2
+kaggle>=1.8.0

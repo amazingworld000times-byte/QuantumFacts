@@ -57,6 +57,10 @@ from app.worker.video_assembler import (
     render_animated_video_beat,
     render_realistic_motion_beat,
 )
+from app.worker.kaggle_gpu import (
+    animate_scenes_batch_kaggle,
+    is_kaggle_gpu_configured,
+)
 from app.worker.lightning_gpu import (
     animate_scenes_batch_lightning,
     is_lightning_gpu_configured,
@@ -711,15 +715,17 @@ async def _render_comic_sequence_with_qa(
     genre_kind = get_genre(config.get("content_mode", "pov_life_finance")).get("pipeline_kind", "")
     vis_style = str(config.get("visual_style") or "realistic_cinema")
     force_lg_all = os.getenv("FORCE_LIGHTNING_ALL_GENRES", "").strip().lower() in ("1", "true", "yes")
-    # Protect free Lightning L40S credits: use LongCat-Avatar-1.6 ONLY for 100% Animated Cinema, Lip-Sync mode,
-    # or talking multi-speaker Comedy/Drama genres! Non-talking documentaries use $0.00 4K FLUX + HD stock video!
+    # Yearlong Free GPU Cascade: use Cloud GPU (Priority 1: Kaggle Dual-T4 30h/wk FREE forever -> Priority 2: Lightning L40S)
+    # ONLY for 100% Animated Cinema, Lip-Sync mode, or talking Comedy/Drama genres! Documentaries use $0.00 FLUX + HF ZeroGPU!
     want_lightning_here = bool(
         pure_animated_mode
         or vis_style == "realistic_lipsync"
         or genre_kind in ("comedy_skit", "story_drama")
         or force_lg_all
     )
-    use_lightning_batch = bool(is_lightning_gpu_configured() and ai_video_budget[0] > 0 and want_lightning_here)
+    has_kaggle_gpu = is_kaggle_gpu_configured()
+    has_lightning_gpu = is_lightning_gpu_configured()
+    use_lightning_batch = bool((has_kaggle_gpu or has_lightning_gpu) and ai_video_budget[0] > 0 and want_lightning_here)
     per_shot_budget = [0] if use_lightning_batch else ai_video_budget
     gpu_direct_gen = bool(use_lightning_batch and (pure_animated_mode or genre_kind in ("comedy_skit", "story_drama")))
 
@@ -958,29 +964,55 @@ async def _render_comic_sequence_with_qa(
         else:
             note(f"AI Visual Vision Audit PASSED all {len(panel_audit_list)} realistic frames cleanly!")
 
-    # Step C2: 24/7 Unattended Lightning AI L4 3-Stage Cinema Batch (Stage 0 RealVisXL Portraits -> Stage 1 Wan 2.2 -> Stage 2 LatentSync-1.6!)
+    # Step C2: 24/7 Unattended Yearlong Free GPU Cascade:
+    #   Priority 1 (Yearlong $0.00 Forever — 30 Free GPU hrs/week!): Kaggle Dual-T4 (RealVisXL + Ditto-TalkingHead PyTorch!)
+    #   Priority 2 (Automatic Backup): Lightning AI L40S (RealVisXL + LongCat-Video-Avatar-1.6!)
     if use_lightning_batch and ai_video_budget[0] > 0:
-        ls_before = tracker.lipsync_clips_count
-        lg_count = await animate_scenes_batch_lightning(
-            job_id=job_id,
-            prefix=prefix,
-            active_items=active_items,
-            work_dir=work_dir,
-            config=config,
-            tracker=tracker,
-            ai_video_budget=ai_video_budget,
-            orientation=orientation,
-            pure_animated_mode=pure_animated_mode,
-            character_bible=character_bible,
-            generate_images_on_gpu=gpu_direct_gen,
-            animated_videos_out=animated_videos_out,
-        )
-        ls_added = tracker.lipsync_clips_count - ls_before
-        if lg_count > 0:
-            note(
-                f"Lightning L4 24/7 GPU generated & animated {lg_count} real Wan 2.2 live-action clip(s) "
-                f"({ls_added} with unified LongCat-Avatar-1.6 Tamil lip-sync) cleanly!"
+        if has_kaggle_gpu and ai_video_budget[0] > 0:
+            ls_before_kg = tracker.lipsync_clips_count
+            kg_count = await animate_scenes_batch_kaggle(
+                job_id=job_id,
+                prefix=prefix,
+                active_items=active_items,
+                work_dir=work_dir,
+                config=config,
+                tracker=tracker,
+                ai_video_budget=ai_video_budget,
+                orientation=orientation,
+                pure_animated_mode=pure_animated_mode,
+                character_bible=character_bible,
+                generate_images_on_gpu=gpu_direct_gen,
+                animated_videos_out=animated_videos_out,
             )
+            ls_added_kg = tracker.lipsync_clips_count - ls_before_kg
+            if kg_count > 0:
+                note(
+                    f"Kaggle Dual-T4 (Yearlong Free 30h/wk GPU) generated & animated {kg_count} live-action clip(s) "
+                    f"({ls_added_kg} with Ditto-TalkingHead real-time Tamil lip-sync) at $0.00!"
+                )
+
+        if has_lightning_gpu and ai_video_budget[0] > 0:
+            ls_before = tracker.lipsync_clips_count
+            lg_count = await animate_scenes_batch_lightning(
+                job_id=job_id,
+                prefix=prefix,
+                active_items=active_items,
+                work_dir=work_dir,
+                config=config,
+                tracker=tracker,
+                ai_video_budget=ai_video_budget,
+                orientation=orientation,
+                pure_animated_mode=pure_animated_mode,
+                character_bible=character_bible,
+                generate_images_on_gpu=gpu_direct_gen,
+                animated_videos_out=animated_videos_out,
+            )
+            ls_added = tracker.lipsync_clips_count - ls_before
+            if lg_count > 0:
+                note(
+                    f"Lightning L40S backup GPU generated & animated {lg_count} live-action clip(s) "
+                    f"({ls_added} with unified LongCat-Avatar-1.6 Tamil lip-sync) cleanly!"
+                )
 
     # Safety backfill ONLY for any scene that still lacks an asset (e.g. if Lightning L4 failed on a scene)
     for item in active_items:
