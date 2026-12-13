@@ -182,11 +182,13 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
         r = client.post("/login", data={"username": env.ADMIN_USERNAME, "password": env.ADMIN_PASSWORD}, follow_redirects=False)
         assert r.status_code == 302
         ov = client.get("/api/overview").json()
-        assert len(ov["genres"]) == 10, f"Expected 10 genres, got {len(ov['genres'])}"
-        assert len(ov["series"]) == 10
+        assert len(ov["genres"]) == 8, f"Expected 8 genres, got {len(ov['genres'])}"
+        assert len(ov["series"]) == 8
         genre_ids = {g["id"] for g in ov["genres"]}
-        for required in ("tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy", "christmas_stories", "christmas_info", "pov_life_finance"):
+        for required in ("tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy", "pov_life_finance", "world_amazing_realistic", "tamil_mystery_thriller"):
             assert required in genre_ids, f"Missing genre: {required}"
+        for retired in ("christmas_stories", "christmas_info"):
+            assert retired not in genre_ids, f"Retired genre still present: {retired}"
         assert len(ov["visual_styles"]) == 4
         assert any(v["id"] == "animated_100" for v in ov["visual_styles"])
         assert len(ov["episode_formats"]) == 4
@@ -195,12 +197,12 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
         assert ov["settings"]["hf_lipsync_space"] == "fffiloni/EchoMimic"
         assert len(ov["mixer_preview"]) == 6
 
-        # Test Christmas Boost preset & mixer rotation
-        pr = client.post("/api/series/preset", json={"preset": "christmas_boost"})
+        # Test Comedy Boost preset & mixer rotation
+        pr = client.post("/api/series/preset", json={"preset": "comedy_boost"})
         assert pr.status_code == 200, pr.text
         pdata = pr.json()
-        xmas_s = next(s for s in pdata["series"] if s["genre_id"] == "christmas_stories")
-        assert xmas_s["enabled_in_mixer"] is True and xmas_s["mixer_weight"] == 3
+        court_s = next(s for s in pdata["series"] if s["genre_id"] == "tamil_court_comedy")
+        assert court_s["enabled_in_mixer"] is True and court_s["mixer_weight"] == 3
         assert len(pdata["mixer_preview"]) == 6
 
         # Test PUT /api/series saving visual style, playlist title, and Part #
@@ -226,7 +228,7 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
         )
         assert sv.status_code == 200, sv.text
         # Restore balanced default preset
-        client.post("/api/series/preset", json={"preset": "comedy_christmas_all"})
+        client.post("/api/series/preset", json={"preset": "comedy_finance_all"})
 
     # Test mixer advancement & series episode progression (then restore)
     picked = pick_next_mixer_genre(advance_cursor=False)
@@ -251,23 +253,23 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
     import shutil
     shutil.rmtree(tmp_sfx, ignore_errors=True)
 
-    # Test Christmas Story & Christmas Info seed discovery + storyboard structure
-    async def _check_christmas():
-        s_story = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="christmas_stories", episode_number=1)
+    # Test Mystery & World Facts seed discovery + storyboard structure
+    async def _check_genres():
+        s_story = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="tamil_mystery_thriller", episode_number=1)
         assert "Part 1" in s_story.title
-        s_info = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="christmas_info", episode_number=1)
-        assert "Part 1" in s_info.title
-        cfg_xmas = dict(DEFAULT_SETTINGS)
-        cfg_xmas["video_mode"] = "short"
-        cfg_xmas["content_mode"] = "christmas_stories"
-        cfg_xmas["episode_number"] = 1
-        sb = await generate_storyboard(s_story, cfg_xmas)
+        s_info = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="world_amazing_realistic", episode_number=1)
+        assert len(s_info.title) > 5
+        cfg_mys = dict(DEFAULT_SETTINGS)
+        cfg_mys["video_mode"] = "short"
+        cfg_mys["content_mode"] = "tamil_mystery_thriller"
+        cfg_mys["episode_number"] = 1
+        sb = await generate_storyboard(s_story, cfg_mys)
         assert len(sb.get("short_scenes") or []) >= 2
-        assert any(sc.get("speaker_voice_role") for sc in sb["short_scenes"]), "Christmas story should have multi-speaker roles!"
+        assert any(sc.get("speaker_voice_role") for sc in sb["short_scenes"]), "Mystery story should have multi-speaker roles!"
         return s_story.title, s_info.title
 
-    x_st, x_in = asyncio.run(_check_christmas())
-    print(f"[PASS] V8 10-Genre Registry, Mixer Presets, Christmas Stories ('{x_st[:48]}...'), Christmas Info ('{x_in[:48]}...'), 5 BGM moods, 4 SFX cues & Playlist Scope checks passed!")
+    m_st, w_in = asyncio.run(_check_genres())
+    print(f"[PASS] V10.4 8-Genre Registry (Christmas removed), Mixer Presets, Mystery ('{m_st[:48]}...'), World Facts ('{w_in[:48]}...'), 5 BGM moods, 4 SFX cues & Playlist Scope checks passed!")
 
     # Live End-to-End Dry-Run Render: Tamil Court Comedy Part 1 (Realistic Cinema + Multi-Speaker Tamil Voices + Gavel SFX + Comedy BGM!)
     job_id = "job_smoke_v8_court_comedy"

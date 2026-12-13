@@ -60,12 +60,12 @@ MIXER_MODES: dict[str, dict[str, str]] = {
     "round_robin": {
         "id": "round_robin",
         "label": "Auto-Mixer: Round-Robin Rotation",
-        "description": "Rotates evenly through all checked genres in sequence (e.g. Court Comedy -> Christmas Story -> POV Finance -> Christmas Info...).",
+        "description": "Rotates evenly through all checked genres in sequence (e.g. Court Comedy -> Everyday Comedy -> POV Finance -> World Facts...).",
     },
     "weighted_mix": {
         "id": "weighted_mix",
         "label": "Auto-Mixer: Weighted Priority Mix",
-        "description": "Repeats higher-weight genres more often (e.g. boost Christmas genres to 3x in December!).",
+        "description": "Repeats higher-weight genres more often (e.g. boost Court Comedy or POV Finance to 3x!).",
     },
     "random_mix": {
         "id": "random_mix",
@@ -125,7 +125,7 @@ CHARACTER_VOICE_ROLES: dict[str, dict[str, str]] = {
     },
 }
 
-# 10 Full Production Genres — ALL selectable in UI, ALL mixable, ALL playlist-mapped!
+# 8 Full Production Genres — ALL selectable in UI, ALL mixable, ALL playlist-mapped!
 GENRE_CATALOG: list[dict[str, Any]] = [
     {
         "id": "pov_life_finance",
@@ -236,59 +236,6 @@ GENRE_CATALOG: list[dict[str, Any]] = [
             "Praveen: 26-year-old energetic Tamil son in casual tee and jeans trying to outsmart his parents."
         ),
         "description": "Relatable South Indian household, husband-wife, parent-son & tea-shop bench comedy episodes with multi-speaker Tamil banter.",
-    },
-    {
-        "id": "christmas_stories",
-        "name": "Christmas Heartwarming & Miracle Stories",
-        "icon": "🎄",
-        "short_name": "Christmas Stories",
-        "pipeline_kind": "story_drama",
-        "multi_speaker": True,
-        "is_series": True,
-        "default_episode_mode": "focused_3_4m",
-        "default_enabled_in_mixer": True,
-        "default_weight": 2,
-        "default_category_id": "24",
-        "default_playlist_title": "Tamil Christmas Stories - Heartwarming & Miracle Tales",
-        "default_playlist_desc": "Touching realistic Tamil Christmas Eve stories of kindness, family reunion, faith, and everyday miracles (Part 1, 2, 3...).",
-        "bgm_mood": "christmas_warm",
-        "hashtags": "#TamilChristmasStory #ChristmasStoriesTamil #ChristmasMiracle #Christmas2026 #QuantumFacts",
-        "visual_world_cue": (
-            "Warm magical December evening cinema lighting in South India & festive towns, glowing paper Christmas stars hanging on verandas, "
-            "soft golden fairy lights, church bells and candlelit nativity glow, cozy bakeries, gentle winter night bokeh"
-        ),
-        "default_character_bible": (
-            "Joseph: 46-year-old kind-hearted South Indian Tamil man with warm smile, gentle eyes, wearing a neat cream linen shirt and warm knit sweater. "
-            "Mary: 40-year-old compassionate Tamil woman in soft festive maroon-gold cotton saree. "
-            "Samuel: 10-year-old bright-eyed cheerful Tamil boy in cozy festive red sweater holding a glowing paper Christmas star."
-        ),
-        "description": "Emotional, cinematic realistic Tamil Christmas Eve tales of kindness, miracles, family warmth & hope with multi-speaker character voices.",
-    },
-    {
-        "id": "christmas_info",
-        "name": "Christmas Facts, History & Traditions Explained",
-        "icon": "⭐",
-        "short_name": "Christmas Info",
-        "pipeline_kind": "documentary_info",
-        "multi_speaker": False,
-        "is_series": True,
-        "default_episode_mode": "deep_8_10m",
-        "default_enabled_in_mixer": True,
-        "default_weight": 2,
-        "default_category_id": "27",
-        "default_playlist_title": "Christmas Facts, History & Traditions Explained in Tamil",
-        "default_playlist_desc": "Fascinating real history, science, global traditions, and untold facts behind Christmas explained clearly in Tamil.",
-        "bgm_mood": "christmas_warm",
-        "hashtags": "#ChristmasFactsTamil #ChristmasHistory #TamilInfo #ChristmasTraditions #QuantumFacts",
-        "visual_world_cue": (
-            "Ultra-crisp 4K realistic National Geographic documentary cinema style, historic European winter streets, ancient Bethlehem starry night sky, "
-            "glowing Tamil Nadu churches like San Thome & Velankanni lit up for Christmas, pine forests, candlelit libraries and festive markets"
-        ),
-        "default_character_bible": (
-            "Realistic historical and modern human subjects from around the world and Tamil Nadu celebrating Christmas traditions, "
-            "astronomers gazing at winter stars, artisans crafting wooden ornaments, and joyful families in warm candlelit scenes"
-        ),
-        "description": "Fascinating realistic Tamil documentaries on Christmas history, St. Nicholas, Star of Bethlehem science, 1914 Truce & global traditions.",
     },
     {
         "id": "world_amazing_realistic",

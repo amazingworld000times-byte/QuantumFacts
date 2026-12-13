@@ -325,12 +325,12 @@ async def api_apply_series_preset(request: Request, _user: str = Depends(require
     cur = list_series_configs()
     updates: list[dict[str, Any]] = []
     mixer_mode = "weighted_mix"
-    if preset == "christmas_boost":
+    if preset == "comedy_boost":
         for s in cur:
             gid = s["genre_id"]
-            if gid in ("christmas_stories", "christmas_info"):
+            if gid in ("tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy"):
                 updates.append({"genre_id": gid, "enabled_in_mixer": True, "mixer_weight": 3})
-            elif gid in ("tamil_court_comedy", "pov_life_finance"):
+            elif gid in ("pov_life_finance", "tamil_mystery_thriller"):
                 updates.append({"genre_id": gid, "enabled_in_mixer": True, "mixer_weight": 1})
             else:
                 updates.append({"genre_id": gid, "enabled_in_mixer": False, "mixer_weight": 1})
@@ -343,15 +343,15 @@ async def api_apply_series_preset(request: Request, _user: str = Depends(require
         mixer_mode = "round_robin"
         for s in cur:
             updates.append({"genre_id": s["genre_id"], "enabled_in_mixer": True, "mixer_weight": 1})
-    elif preset == "comedy_christmas_all":
+    elif preset in ("comedy_finance_all", "comedy_christmas_all"):
         mixer_mode = "weighted_mix"
         picks = {
             "tamil_court_comedy": 2,
             "tamil_everyday_comedy": 1,
             "tamil_family_comedy": 1,
-            "christmas_stories": 2,
-            "christmas_info": 2,
             "pov_life_finance": 2,
+            "tamil_mystery_thriller": 1,
+            "world_amazing_realistic": 1,
         }
         for s in cur:
             gid = s["genre_id"]

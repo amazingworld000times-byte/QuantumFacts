@@ -225,6 +225,8 @@ LEGACY_SETTING_MIGRATIONS = {
     },
     "content_mode": {
         "world_amazing_comic": "world_amazing_realistic",
+        "christmas_stories": "tamil_court_comedy",
+        "christmas_info": "world_amazing_realistic",
     },
     "voice_modulation_style": {
         "pov_deep_storyteller": "natural_storyteller",
@@ -441,7 +443,11 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 ),
             )
 
-        # Seed all 10 V8 Genres / Series configs without overwriting existing user customizations!
+        # Remove retired Christmas genres from series_configs so they disappear from UI & auto-mixer!
+        for retired_gid in ("christmas_stories", "christmas_info"):
+            conn.execute("DELETE FROM series_configs WHERE genre_id = ?", (retired_gid,))
+
+        # Seed all 8 active Genres / Series configs without overwriting existing user customizations!
         for g in GENRE_CATALOG:
             conn.execute(
                 """

@@ -15,7 +15,7 @@
         <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-600 flex items-center justify-center text-xl shadow-lg text-slate-950 font-black">🎬</div>
         <div>
           <h1 class="text-lg font-bold tracking-tight text-white">QuantumFacts — Tamil Multi-Genre Realistic AI Studio</h1>
-          <p class="text-xs text-slate-400">10 Genres (Comedies, Christmas Stories &amp; Info, POV Finance, Mystery, History) • Realistic Cinema &amp; Multi-Speaker Tamil Voices • Auto-Mixer &amp; YouTube Playlists • 100% Free</p>
+          <p class="text-xs text-slate-400">8 Genres (Comedies, POV Finance, Mystery, Science, History &amp; AI/Tech) • Realistic Cinema &amp; Multi-Speaker Tamil Voices • Auto-Mixer &amp; YouTube Playlists • 100% Free</p>
         </div>
       </div>
 
@@ -177,7 +177,7 @@
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 class="text-lg font-bold text-white">Multi-Genre Content Mixer, Series Continuity &amp; YouTube Playlists</h2>
-            <p class="text-xs text-slate-400 mt-1">Select any combination of genres for automatic scheduled rotation, set weights (e.g. boost Christmas in December), customize Part # counters, and map each genre to its own auto-managed YouTube Playlist.</p>
+            <p class="text-xs text-slate-400 mt-1">Select any combination of genres for automatic scheduled rotation, set priority weights, customize Part # counters, and map each genre to its own auto-managed YouTube Playlist.</p>
           </div>
           <button id="btn-save-series-top" type="button" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 shadow">
             💾 Save All Genres &amp; Mixer
@@ -228,10 +228,10 @@
         <!-- Quick One-Click Mix Presets -->
         <div class="flex flex-wrap items-center gap-2 pt-1">
           <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider mr-1">Quick Mix Presets:</span>
-          <button type="button" onclick="applyMixPreset('christmas_boost')" class="text-xs px-3 py-1.5 rounded-lg bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/40 font-semibold">🎄 Boost Christmas Mix (Dec)</button>
-          <button type="button" onclick="applyMixPreset('comedy_christmas_all')" class="text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/35 font-semibold">🎭 Comedy + Christmas + Finance</button>
+          <button type="button" onclick="applyMixPreset('comedy_boost')" class="text-xs px-3 py-1.5 rounded-lg bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/40 font-semibold">🎭 Boost Comedies</button>
+          <button type="button" onclick="applyMixPreset('comedy_finance_all')" class="text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/35 font-semibold">🔥 Comedy + Finance + Mystery</button>
           <button type="button" onclick="applyMixPreset('comedy_facts_mix')" class="text-xs px-3 py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 hover:bg-sky-500/35 font-semibold">😂 Comedies + Facts Mix</button>
-          <button type="button" onclick="applyMixPreset('enable_all')" class="text-xs px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 hover:bg-purple-500/35 font-semibold">✅ Enable All 10 Genres</button>
+          <button type="button" onclick="applyMixPreset('enable_all')" class="text-xs px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 hover:bg-purple-500/35 font-semibold">✅ Enable All 8 Genres</button>
         </div>
 
         <!-- Live Next 6 Scheduled Runs Queue Preview -->
@@ -260,7 +260,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h2 class="text-lg font-bold text-white">Select Natural Tamil Voice Narrator (Male &amp; Female — Voice Only)</h2>
-            <p class="text-xs text-slate-400">Used for single-narrator genres (POV Finance, Christmas Info, World Facts, History, AI Tech). Multi-character genres (Court Comedy, Everyday/Family Comedy, Christmas Stories, Mystery) automatically cast distinct free Gemini voices for every character!</p>
+            <p class="text-xs text-slate-400">Used for single-narrator genres (POV Finance, World Facts, History, AI Tech). Multi-character genres (Court Comedy, Everyday/Family Comedy, Mystery) automatically cast distinct free Gemini voices for every character!</p>
           </div>
           <button id="btn-new-anchor" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950">+ Add Custom Voice Model</button>
         </div>
@@ -536,7 +536,7 @@
             <select id="set-yt-category" class="w-full rounded-xl px-3 py-2 text-sm">
               <option value="27">27 — Education (Finance / Info / History)</option>
               <option value="23">23 — Comedy (Court / Everyday / Family Skits)</option>
-              <option value="24">24 — Entertainment (Christmas Stories / Mystery)</option>
+              <option value="24">24 — Entertainment (Mystery / Short Stories)</option>
               <option value="28">28 — Science &amp; Technology</option>
               <option value="25">25 — News &amp; Politics</option>
             </select>

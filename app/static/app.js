@@ -99,7 +99,7 @@ function populateGenreDropdowns() {
   const series = STATE.series || [];
   const s = STATE.settings || {};
 
-  // Tab 1 Run Dropdown: Auto-Mixer first + all 10 genres with icons & Part #!
+  // Tab 1 Run Dropdown: Auto-Mixer first + all 8 genres with icons & Part #!
   const runSel = byId("run-content-mode");
   if (runSel) {
     const prev = runSel.value;
@@ -429,7 +429,7 @@ async function saveSeriesAndMixer() {
         series: collectSeriesCards(),
       }),
     });
-    showToast("Saved all 10 genres, mixer queue, visual style & playlist settings!");
+    showToast("Saved all 8 genres, mixer queue, visual style & playlist settings!");
     await loadOverview();
   } catch (err) {
     showToast(err.message, false);
@@ -942,7 +942,7 @@ document.addEventListener("DOMContentLoaded", () => {
           ai_broll_clip_count: 10,
         }),
       });
-      showToast("Enabled 🎬 100% AI-Animated + Lip-Sync Visual Style across ALL 10 Genres!");
+      showToast("Enabled 🎬 100% AI-Animated + Lip-Sync Visual Style across ALL 8 Genres!");
       await loadOverview();
     } catch (err) {
       showToast(err.message, false);
