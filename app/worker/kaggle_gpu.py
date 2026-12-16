@@ -246,13 +246,14 @@ def _sync_run_kaggle_batch(
 
         logger.info("Kaggle Dual-T4 GPU kernel '%s' launched (%s)...", kernel_ref, push_txt.splitlines()[0][:120])
 
-        # Poll status cleanly (max 45 minutes)
+        # Poll status cleanly (max 35 minutes running, max 10 minutes stuck in QUEUED!)
         t0 = time.time()
         last_st = ""
         final_low = ""
         consec_err = 0
+        saw_running = False
         time.sleep(10)
-        while time.time() - t0 < 2700:
+        while time.time() - t0 < 2100:
             st = _run_kaggle_cli(["kernels", "status", kernel_ref], timeout=45)
             st_txt = (st.stdout or st.stderr or "").strip()
             low = st_txt.lower()
@@ -267,8 +268,12 @@ def _sync_run_kaggle_batch(
                 logger.info("Kaggle kernel '%s' (%.0fs): %s", kernel_ref, time.time() - t0, st_txt[:160])
                 last_st = st_txt
             final_low = low
+            if "running" in low:
+                saw_running = True
             if "complete" in low or "error" in low or "cancel" in low:
                 break
+            if not saw_running and "queued" in low and (time.time() - t0) > 600:
+                raise RuntimeError(f"Kaggle kernel stayed QUEUED >10 min ({st_txt[:120]})")
             time.sleep(12)
 
         if "complete" not in final_low:

@@ -14,6 +14,7 @@ Executes headlessly inside Kaggle Notebooks via `kaggle kernels push` (enable_gp
 """
 from __future__ import annotations
 
+import faulthandler
 import gc
 import json
 import math
@@ -25,10 +26,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-# Quiet noisy TF/Mediapipe/HF logs
+# Quiet noisy TF/Mediapipe/HF logs and prevent any hang from silently consuming quota
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("ORT_LOG_SEVERITY_LEVEL", "3")
+faulthandler.enable(all_threads=True)
 
 INPUT_CANDIDATES = [
     Path("/kaggle/input/qf-batch-input"),
@@ -96,7 +99,7 @@ def _ensure_dependencies() -> None:
         ("huggingface_hub", "huggingface_hub>=0.26.0"),
         ("safetensors", "safetensors"),
         ("mediapipe", "mediapipe>=0.10.14"),
-        ("onnxruntime", "onnxruntime-gpu"),
+        ("onnxruntime", "onnxruntime"),
         ("filetype", "filetype"),
         ("colored", "colored"),
         ("imageio_ffmpeg", "imageio-ffmpeg"),
@@ -111,12 +114,7 @@ def _ensure_dependencies() -> None:
 
     if need_pkgs:
         print(f"[Kaggle V11] Installing {len(need_pkgs)} missing packages: {need_pkgs}", flush=True)
-        try:
-            _run_cmd([sys.executable, "-m", "pip", "install", "-q", "--no-input", *need_pkgs], timeout=420)
-        except Exception as exc:
-            print(f"[Kaggle V11] Primary pip install warning ({exc}); retrying with CPU onnxruntime...", flush=True)
-            fixed = ["onnxruntime" if p == "onnxruntime-gpu" else p for p in need_pkgs]
-            _run_cmd([sys.executable, "-m", "pip", "install", "-q", "--no-input", *fixed], timeout=420)
+        _run_cmd([sys.executable, "-m", "pip", "install", "-q", "--no-input", *need_pkgs], timeout=300)
     print(f"[Kaggle V11] Dependencies ready in {time.time() - t0:.1f}s.", flush=True)
 
 
@@ -184,8 +182,14 @@ def _run_stage0_realvisxl(items: list[dict[str, Any]], in_dir: Path) -> dict[str
         algorithm_type="sde-dpmsolver++",
         use_karras_sigmas=True,
     )
-    pipe.enable_vae_slicing()
-    pipe.enable_vae_tiling()
+    if hasattr(pipe, "enable_vae_slicing"):
+        pipe.enable_vae_slicing()
+    elif hasattr(getattr(pipe, "vae", None), "enable_slicing"):
+        pipe.vae.enable_slicing()
+    if hasattr(pipe, "enable_vae_tiling"):
+        pipe.enable_vae_tiling()
+    elif hasattr(getattr(pipe, "vae", None), "enable_tiling"):
+        pipe.vae.enable_tiling()
     pipe = pipe.to("cuda:0")
 
     neg_prompt = (
@@ -405,6 +409,8 @@ def _run_stage1_ditto(items: list[dict[str, Any]], resolved_images: dict[str, Pa
 
 def main() -> None:
     t_start = time.time()
+    # Hard safety watchdog: never let a hung thread burn Kaggle weekly GPU quota!
+    faulthandler.dump_traceback_later(900, exit=True)
     import torch
 
     n_gpu = torch.cuda.device_count()

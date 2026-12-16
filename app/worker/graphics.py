@@ -437,12 +437,20 @@ def render_pov_card_overlay_png(
             draw.polygon([(scx, scy - sr), (scx + sr, scy), (scx, scy + sr), (scx - sr, scy)], fill=(18, 22, 34, 255))
 
         tx = ix0 + icon_d + 18
-        if m_lbl:
-            draw_mixed_text(draw, (tx, y0 + int(card_h * 0.17)), m_lbl, size=lbl_sz, fill=(176, 188, 206, 255))
         now_w = measure_mixed_text(draw, "now", now_sz)
+        max_lbl_px = max(80, (x1 - now_w - 34) - tx)
+        max_val_px = max(80, (x1 - 22) - tx)
+        if m_lbl:
+            cur_lsz = lbl_sz
+            while measure_mixed_text(draw, m_lbl, cur_lsz) > max_lbl_px and cur_lsz > 12:
+                cur_lsz -= 2
+            draw_mixed_text(draw, (tx, y0 + int(card_h * 0.17)), m_lbl, size=cur_lsz, fill=(176, 188, 206, 255))
         draw_mixed_text(draw, (x1 - now_w - 22, y0 + int(card_h * 0.17)), "now", size=now_sz, fill=(148, 163, 184, 220))
         if m_val:
-            draw_mixed_text(draw, (tx, y0 + int(card_h * 0.48)), m_val, size=val_sz, fill=(255, 255, 255, 255))
+            cur_vsz = val_sz
+            while measure_mixed_text(draw, m_val, cur_vsz) > max_val_px and cur_vsz > 14:
+                cur_vsz -= 2
+            draw_mixed_text(draw, (tx, y0 + int(card_h * 0.48)), m_val, size=cur_vsz, fill=(255, 255, 255, 255))
 
     # 2. Top-Left Golden-Accent Rule Card
     r_tag = _clean_pill_text((rule_tag or "").upper(), 26)
@@ -479,11 +487,18 @@ def render_pov_card_overlay_png(
 
         tx = rx0 + bar_w + 18
         ty = ry0 + 16
+        max_rule_px = max(120, (rx1 - 20) - tx)
         if r_tag:
-            draw_mixed_text(draw, (tx, ty), r_tag[:28], size=tag_sz, fill=gold_fill)
+            cur_tsz = tag_sz
+            while measure_mixed_text(draw, r_tag, cur_tsz) > max_rule_px and cur_tsz > 12:
+                cur_tsz -= 2
+            draw_mixed_text(draw, (tx, ty), r_tag, size=cur_tsz, fill=gold_fill)
             ty += int(height * (0.030 if not is_vertical else 0.023))
         for ln in lines:
-            draw_mixed_text(draw, (tx, ty), ln, size=body_sz, fill=(248, 250, 252, 255))
+            cur_bsz = body_sz
+            while measure_mixed_text(draw, ln, cur_bsz) > max_rule_px and cur_bsz > 14:
+                cur_bsz -= 2
+            draw_mixed_text(draw, (tx, ty), ln, size=cur_bsz, fill=(248, 250, 252, 255))
             ty += line_h
 
     # 3. Subtle Channel Watermark

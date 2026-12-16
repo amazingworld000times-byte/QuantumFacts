@@ -1256,10 +1256,19 @@ async def _render_comic_sequence_with_qa(
                 any(d in dtypes for d in ("tofu", "clip"))
                 or any(k in hint_low for k in ("badge", "icon", "rupee", "card", "text", "overlay", "ampersand", "subtitle", "caption"))
             )
+            # Detect defects baked INSIDE the underlying FLUX/stock image itself (e.g. phone screen showing '$5.00', fake UI/sign)!
+            has_baked_image_defect = (
+                any(k in hint_low for k in ("mobile", "phone", "screen", "dollar", "$", "app", "book", "paper", "sign", "poster", "billboard"))
+                or qa_pass >= 2
+            )
             if is_overlay_or_text_issue:
                 match["sc"]["metric_label"] = ""
                 match["sc"]["metric_value"] = ""
                 audit_and_fix_storyboard({"scenes": [match["sc"]]}, is_short=False)
+                # Drop clipped/garbled motion_beat cards cleanly on Pass 1+ so 'Noise Po' style clip loops never repeat!
+                if any(d in dtypes for d in ("clip", "tofu")) or qa_pass >= 2:
+                    match["sc"]["motion_beat"] = None
+                    match["sc"]["skip_motion_beat"] = True
 
             is_gpu_scene = bool(match.get("is_lipsynced_1") or (match.get("is_vid_1") and (pure_animated_mode or use_lightning_batch)))
             # Fast $0.00 surgical bottom-16%-crop fix if a GPU video clip itself had hallucinated bottom gibberish text!
@@ -1285,13 +1294,23 @@ async def _render_comic_sequence_with_qa(
                 except Exception as cr_exc:
                     note(f"  Bottom-crop fallback note for Scene {bad_idx}: {str(cr_exc)[:90]}")
 
-            severe_visual_defect = any(d in dtypes for d in ("corrupt", "face", "mismatch", "watermark", "duplicate")) and not is_overlay_or_text_issue
+            severe_visual_defect = (
+                (any(d in dtypes for d in ("corrupt", "face", "mismatch", "watermark", "duplicate")) and (not is_overlay_or_text_issue or has_baked_image_defect))
+                or (has_baked_image_defect and not is_gpu_scene)
+            )
             if severe_visual_defect:
                 orig_vp = str(match["sc"].get("visual_prompt_1") or story.title)
-                match["sc"]["visual_prompt_1"] = (
-                    f"{orig_vp}. FIX: {fhint[:95]}. "
-                    "Pure photorealistic 35mm cinema photography with ZERO open books, ZERO written pages, ZERO printed text, ZERO signs."
-                )
+                if any(k in hint_low for k in ("mobile", "phone", "screen", "dollar", "$", "app", "card", "ui")):
+                    # Completely drop phone/app/UI prompt phrasing so FLUX never redraws '$5.00' on a phone!
+                    match["sc"]["visual_prompt_1"] = (
+                        f"Photorealistic 35mm South Indian Tamil live-action cinema scene depicting real human emotion about {story.title[:70]}. "
+                        "Expressive South Indian person in warm natural daylight, ZERO smartphones, ZERO screens, ZERO UI cards, ZERO currency symbols, ZERO text."
+                    )
+                else:
+                    match["sc"]["visual_prompt_1"] = (
+                        f"{orig_vp}. FIX: {fhint[:95]}. "
+                        "Pure photorealistic 35mm cinema photography with ZERO open books, ZERO written pages, ZERO smartphones, ZERO printed text, ZERO signs."
+                    )
                 for v_slot, a_slot, i_slot, sq_k in (
                     ("is_vid_1", "asset_1", "img_1", "stock_query_1"),
                     ("is_vid_2", "asset_2", "img_2", "stock_query_2"),
