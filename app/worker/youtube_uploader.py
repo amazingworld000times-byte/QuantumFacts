@@ -251,3 +251,20 @@ def upload_video_to_youtube(
         "playlist_url": resolved_purl,
         "playlist_warning": playlist_warning,
     }
+
+
+def delete_youtube_video(video_id: str, token_json_str: str | None = None) -> dict[str, Any]:
+    """Delete an uploaded video from the connected YouTube channel (requires full youtube scope)."""
+    vid = (video_id or "").strip()
+    if not vid:
+        raise ValueError("video_id is required")
+    creds = load_youtube_credentials(token_json_str)
+    youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    info = youtube.videos().list(part="snippet", id=vid).execute()
+    items = info.get("items") or []
+    title = items[0]["snippet"]["title"] if items else ""
+    if not items:
+        return {"ok": True, "video_id": vid, "deleted": False, "title": "", "note": "Video already deleted or not found."}
+    youtube.videos().delete(id=vid).execute()
+    logger.info("Deleted YouTube video %s (%s)", vid, title)
+    return {"ok": True, "video_id": vid, "deleted": True, "title": title}

@@ -61,7 +61,7 @@ from app.scheduler import (
     scheduler,
     sync_scheduler_from_settings,
 )
-from app.worker.youtube_uploader import YOUTUBE_SCOPES, list_channel_playlists, token_has_playlist_scope
+from app.worker.youtube_uploader import YOUTUBE_SCOPES, delete_youtube_video, list_channel_playlists, token_has_playlist_scope
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("tamil_studio.api")
@@ -384,6 +384,17 @@ async def api_list_youtube_playlists(_user: str = Depends(require_admin)):
         }
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not fetch YouTube playlists: {exc}") from exc
+
+
+@app.delete("/api/youtube/videos/{video_id}")
+async def api_delete_youtube_video(video_id: str, _user: str = Depends(require_admin)):
+    yt = get_youtube_auth()
+    if not yt or not yt.get("token_json"):
+        raise HTTPException(status_code=404, detail="No YouTube channel connected yet.")
+    try:
+        return delete_youtube_video(video_id, yt["token_json"])
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not delete YouTube video {video_id}: {exc}") from exc
 
 
 @app.get("/api/settings")
