@@ -727,7 +727,14 @@ async def _render_comic_sequence_with_qa(
     has_lightning_gpu = is_lightning_gpu_configured()
     use_lightning_batch = bool((has_kaggle_gpu or has_lightning_gpu) and ai_video_budget[0] > 0 and want_lightning_here)
     per_shot_budget = [0] if use_lightning_batch else ai_video_budget
-    gpu_direct_gen = bool(use_lightning_batch and (pure_animated_mode or genre_kind in ("comedy_skit", "story_drama")))
+    has_cf_flux = bool(os.getenv("CF_ACCOUNT_ID", "").strip() and os.getenv("CF_API_TOKEN", "").strip())
+    # Studio V12: When Kaggle Dual-T4 + Cloudflare FLUX-2-Klein-4B are both available, generate crisp 4K FLUX
+    # keyframes FIRST (so hands/faces are ARRI-cinema grade & Vision-QA audited BEFORE Kaggle Wan2.2 + Ditto V2V!).
+    gpu_direct_gen = bool(
+        use_lightning_batch
+        and (pure_animated_mode or genre_kind in ("comedy_skit", "story_drama"))
+        and (not has_kaggle_gpu or not has_cf_flux)
+    )
 
     async def _acquire_for_item(item: dict[str, Any]) -> None:
         async with acq_sem:
@@ -800,9 +807,12 @@ async def _render_comic_sequence_with_qa(
                         panel_meta[pid3] = {"prompt": p3_prompt, "stock": sq1, "path": i3, "scene": item, "asset_slot": "asset_3", "img_slot": "img_3", "vid_slot": "is_vid_3"}
                 return
 
-            reused_from_long = bool(not is_long_seq and reusable_comic_pool and len(reusable_comic_pool) >= 2)
+            # Studio V12: NEVER reuse 16:9 landscape Long clips/images for a 9:16 portrait Short when Kaggle/GPU
+            # cinema animation is active — generate native 9:16 vertical FLUX keyframes & native 9:16 animated clips!
+            allow_long_reuse = bool(not is_long_seq and not use_lightning_batch and not pure_animated_mode)
+            reused_from_long = bool(allow_long_reuse and reusable_comic_pool and len(reusable_comic_pool) >= 2)
             # Shot 1: Hero realistic AI-animated video / cinema frame (prefer reusing REAL animated MP4 clips from Long in 'both' mode!)
-            if not is_long_seq and reusable_video_pool and (idx - 1) < len(reusable_video_pool):
+            if allow_long_reuse and reusable_video_pool and (idx - 1) < len(reusable_video_pool):
                 rv_mp4, rv_still = reusable_video_pool[idx - 1]
                 asset1, is_vid1, img1 = rv_mp4, True, rv_still
                 reused_from_long = True
@@ -845,12 +855,17 @@ async def _render_comic_sequence_with_qa(
             if is_vid1 and asset1 and asset1.exists() and img1 and img1.exists() and animated_videos_out is not None:
                 animated_videos_out.append((asset1, img1))
 
-            # Shot 2: Second distinct realistic cut (skipped when cinema/pure-animated scene already has a real Wan 2.2 / EchoMimic video!)
+            # Shot 2: Second distinct realistic cut (skipped when cinema/pure-animated scene already has or will receive
+            # full-duration Kaggle Wan2.2 + Ditto V2V animation — ZERO static slides interrupting talking Shorts!)
             asset2: Path | None = None
             is_vid2 = False
             img2: Path | None = None
             skip_mg_item = bool(sc.get("skip_motion_beat") or not sc.get("motion_beat"))
-            skip_static_cut2 = bool((pure_animated_mode or skip_mg_item) and is_vid1)
+            will_gpu_animate = bool(use_lightning_batch and idx <= int(ai_video_budget[0]))
+            skip_static_cut2 = bool(
+                ((pure_animated_mode or skip_mg_item) and is_vid1)
+                or (will_gpu_animate and (not is_long_seq or (pure_animated_mode and item["seg_dur"] < 11.5)))
+            )
             if (item["seg_dur"] + XFADE_SEC) >= 4.4 and not skip_static_cut2:
                 if reused_from_long and reusable_comic_pool:
                     img2 = reusable_comic_pool[((idx - 1) * 2 + 1) % len(reusable_comic_pool)]

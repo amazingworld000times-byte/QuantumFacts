@@ -246,14 +246,14 @@ def _sync_run_kaggle_batch(
 
         logger.info("Kaggle Dual-T4 GPU kernel '%s' launched (%s)...", kernel_ref, push_txt.splitlines()[0][:120])
 
-        # Poll status cleanly (max 35 minutes running, max 10 minutes stuck in QUEUED!)
+        # Poll status cleanly (max 50 minutes total incl. queue, max 15 minutes stuck in QUEUED!)
         t0 = time.time()
         last_st = ""
         final_low = ""
         consec_err = 0
         saw_running = False
         time.sleep(10)
-        while time.time() - t0 < 2100:
+        while time.time() - t0 < 3000:
             st = _run_kaggle_cli(["kernels", "status", kernel_ref], timeout=45)
             st_txt = (st.stdout or st.stderr or "").strip()
             low = st_txt.lower()
@@ -272,8 +272,8 @@ def _sync_run_kaggle_batch(
                 saw_running = True
             if "complete" in low or "error" in low or "cancel" in low:
                 break
-            if not saw_running and "queued" in low and (time.time() - t0) > 600:
-                raise RuntimeError(f"Kaggle kernel stayed QUEUED >10 min ({st_txt[:120]})")
+            if not saw_running and "queued" in low and (time.time() - t0) > 900:
+                raise RuntimeError(f"Kaggle kernel stayed QUEUED >15 min ({st_txt[:120]})")
             time.sleep(12)
 
         if "complete" not in final_low:
@@ -344,7 +344,9 @@ async def animate_scenes_batch_kaggle(
     genre = get_genre(config.get("content_mode", "pov_life_finance"))
     is_talking = genre["pipeline_kind"] in ("comedy_skit", "story_drama")
     enable_ls = bool(is_talking or pure_animated_mode)
-    use_stage0 = bool(generate_images_on_gpu or pure_animated_mode or is_talking or getattr(tracker, "cf_exhausted", False))
+    # Studio V12: Prefer crisp Cloudflare FLUX-2-Klein-4B keyframes when already generated (far better hands & faces
+    # than 5-step SDXL!), falling back to 8-step RealVisXL on Kaggle GPU only if no clean FLUX image exists!
+    use_stage0 = bool(getattr(tracker, "cf_exhausted", False))
 
     reqs: list[dict[str, Any]] = []
     item_by_id: dict[str, dict[str, Any]] = {}
@@ -357,7 +359,7 @@ async def animate_scenes_batch_kaggle(
             continue
         img_p = it.get("img_1")
         has_img = bool(img_p and Path(img_p).exists())
-        need_s0_here = bool(use_stage0 or it.get("needs_l4_stage0") or not has_img)
+        need_s0_here = bool(use_stage0 or not has_img)
         idx = int(it["idx"])
         sc = it["sc"]
         aud_p = it.get("audio")
@@ -372,6 +374,11 @@ async def animate_scenes_batch_kaggle(
             world_cue=str(genre.get("visual_world_cue") or ""),
             is_talking=scene_has_speaker,
         )
+        if scene_has_speaker:
+            img_prompt = (
+                f"Single foreground speaking actor ({speaker}), chest-up medium 3/4 35mm cinema shot, "
+                f"natural relaxed shoulders and hands, soft bokeh courtroom/room background, NO competing second face: {img_prompt}"
+            )
         sid = f"{prefix}_s{idx:02d}"
         reqs.append(
             {
@@ -382,10 +389,11 @@ async def animate_scenes_batch_kaggle(
                 "audio_path": str(aud_p) if (scene_has_speaker and aud_p and Path(aud_p).exists()) else "",
                 "lipsync": bool(enable_ls and scene_has_speaker and aud_p and Path(aud_p).exists()),
                 "emotion": emotion or "neutral",
-                "prompt": base_prompt[:220],
+                "prompt": base_prompt[:240],
                 "orientation": orientation,
                 "seed": 42 + idx * 17 + int(it.get("redo_seed_offset") or 0),
-                "max_audio_sec": 7.5 if prefix.startswith("long") else 11.5,
+                "max_audio_sec": 12.0 if prefix.startswith("long") else 10.5,
+                "wan_frames": 65,
             }
         )
         item_by_id[sid] = it

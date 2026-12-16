@@ -498,12 +498,19 @@ def build_realistic_prompt(
     genre = get_genre(content_mode)
     world_cue = str(genre.get("visual_world_cue") or "").strip()
     is_3d = (visual_style or "").strip() == "stylized_3d_cinema"
+    is_talking = genre.get("pipeline_kind") in ("comedy_skit", "story_drama")
     base_prefix = STYLIZED_3D_CINEMA_PREFIX if is_3d else REALISTIC_CINEMA_STYLE_PREFIX
     framing = (
         "cinematic 16:9 widescreen 4K shot with clean headroom above heads"
         if orientation == "landscape"
         else "vertical 9:16 cinema 4K shot with open headroom in top 25% above subject"
     )
+    if is_talking and (visual_style in ("animated_100", "realistic_lipsync") or genre.get("pipeline_kind") == "comedy_skit"):
+        framing += (
+            ", single foreground speaking actor chest-up medium 3/4 35mm cinema framing, "
+            "clear expressive face looking toward camera, natural relaxed shoulders and hands (no awkward raised hands), "
+            "soft shallow-depth bokeh background with NO competing second foreground face"
+        )
     world_part = f"World & Wardrobe: {world_cue[:210]}. " if world_cue else ""
     char_part = f"Cast: {character_bible.strip()[:260]}. " if character_bible.strip() else ""
     scene_part = scene_prompt.strip()[:380]
