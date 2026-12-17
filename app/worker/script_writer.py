@@ -212,11 +212,18 @@ def _normalize_scene(sc: dict[str, Any], idx: int, story: NewsStory) -> dict[str
 
     p1 = str(sc.get("visual_prompt_1") or sc.get("comic_prompt_1") or sc.get("comic_scene_prompt") or sc.get("visual_prompt") or story.title).strip()
     p2 = str(sc.get("visual_prompt_2") or sc.get("comic_prompt_2") or "").strip()
+    has_build_hud = isinstance(sc.get("build_checklist"), list) and len(sc.get("build_checklist") or []) > 0
     if not p2 or p2.lower() == p1.lower():
-        p2 = f"Cinematic photorealistic close-up human reaction shot in warm natural daylight in the same setting: {p1[:180]}"
+        if has_build_hud:
+            p2 = f"Tight 3D CGI mechanical macro cutaway close-up zooming into the active internal components of: {p1[:180]}"
+        else:
+            p2 = f"Cinematic photorealistic close-up human reaction shot in warm natural daylight in the same setting: {p1[:180]}"
     p3 = str(sc.get("visual_prompt_3") or "").strip()
     if not p3 or p3.lower() in (p1.lower(), p2.lower()):
-        p3 = f"Wide atmospheric establishing live-action cinema shot showing everyday Indian city life and context for: {sq2}"
+        if has_build_hud:
+            p3 = f"Clean isometric 3D CGI exploded cutaway overview showing the complete working assembly for: {story.title[:100]}"
+        else:
+            p3 = f"Wide atmospheric establishing live-action cinema shot showing everyday Indian city life and context for: {sq2}"
 
     sc["visual_prompt_1"] = p1
     sc["visual_prompt_2"] = p2
@@ -239,6 +246,23 @@ def _normalize_scene(sc: dict[str, Any], idx: int, story: NewsStory) -> dict[str
     sc["metric_value"] = _trim_lbl(sc.get("metric_value"), 26)
     sc["rule_tag"] = _trim_lbl(sc.get("rule_tag"), 26)
     sc["rule_text"] = _trim_lbl(sc.get("rule_text"), 84)
+    sc["spec_label"] = _trim_lbl(sc.get("spec_label") or sc.get("metric_label"), 28)
+    sc["spec_value"] = _trim_lbl(sc.get("spec_value") or sc.get("metric_value"), 24)
+    sc["callout_badge"] = _trim_lbl(sc.get("callout_badge"), 32)
+    c_st = str(sc.get("callout_status") or "info").strip().lower()
+    sc["callout_status"] = c_st if c_st in ("info", "fail", "unlock", "done") else "info"
+    raw_chk = sc.get("build_checklist")
+    clean_chk: list[dict[str, str]] = []
+    if isinstance(raw_chk, list):
+        for item in raw_chk[:6]:
+            if isinstance(item, dict):
+                lbl = _trim_lbl(item.get("label"), 24)
+                st = str(item.get("state") or "pending").strip().lower()
+                if st not in ("pending", "done", "failed"):
+                    st = "done" if st in ("complete", "completed", "checked", "ok", "pass", "true") else ("failed" if st in ("fail", "error", "x") else "pending")
+                if lbl:
+                    clean_chk.append({"label": lbl, "state": st})
+    sc["build_checklist"] = clean_chk
     sc["speaker"] = str(sc.get("speaker") or "").strip()[:36]
     role = str(sc.get("speaker_voice_role") or "").strip()
     sc["speaker_voice_role"] = role if role in CHARACTER_VOICE_ROLES else ""
@@ -1069,12 +1093,288 @@ Return ONLY valid JSON:
     }
 
 
+async def _generate_how_it_works_3d_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
+    """
+    Studio V13 Signature 'Zero-to-Build / What's Inside' 3D Cutaway Explainer Engine!
+    Inspired by viral Tamil 3D engineering explainers (e.g. Borewell Truck 1,000ft Zero-to-Build,
+    Concrete Mixer, Power Plant, Fridge/AC Cutaway, ₹500 Note Factory, Inside Human Body):
+      - Curiosity Hook Question -> Test Naive Attempt (FAIL 'X') -> Add Real Engineering Part ('✓') ->
+        Next Obstacle -> Add Next Part ('✓') -> Final Complete Working System Revealed!
+      - Every scene carries a progressive `build_checklist` rendered as the signature top-left HUD,
+        plus `spec_label`/`spec_value` (e.g. DEPTH: 1,000 FT) and `callout_badge` (e.g. UNLOCKED: DTH HAMMER)!
+      - Pure 3D CGI cutaway visuals (`skip_motion_beat: True` so 3D cutaways stay 100% continuous!).
+    """
+    genre = get_genre(config.get("content_mode", "how_machines_build_3d"))
+    lang_guide = _lang_instructions(config.get("language", "ta"))
+    ep_fmt = get_effective_episode_format(genre["id"], config.get("episode_format", "auto_by_genre"))
+    ep_num = int(config.get("episode_number") or 0)
+    continuity = _format_series_continuity(config, genre)
+    is_deep = ep_fmt == "deep_8_10m"
+    mode = config.get("video_mode", "both")
+    char_bible_default = str(config.get("series_character_bible") or genre.get("default_character_bible") or "")
+    part_suffix = f" - Part {ep_num}" if (genre.get("is_series") and ep_num > 0) else ""
+
+    build3d_schema = """
+EACH SCENE OBJECT MUST CONTAIN:
+- "scene_number": integer (1..N)
+- "emotion": one of ["shocked_hook", "curious_question", "dramatic_twist", "excited_reveal", "wisdom_rule", "punchy_outro"]
+- "sfx_cue": one of ["whoosh", "chime", "suspense_hit", "none"]
+- "skip_motion_beat": true (ALWAYS true — keep full-screen 3D cutaway visuals uninterrupted with our top-left Build Checklist HUD!)
+- "narration": crisp, energetic conversational spoken Tamil (Colloquial Tamil + natural English engineering terms like 'Drill Pipe', 'Compressor', 'Turbine', 'Valve', 'Membrane'). Complete sentences ONLY!
+- "caption_tanglish": exact clean readable Latin/Tanglish + numbers matching narration (ZERO Tamil script!).
+- "build_checklist": array of 4 to 6 core engineering/science component objects tracking progress across the video!
+    Example: [
+      {"label": "Drill Pipe", "state": "done"},
+      {"label": "Casing Pipe", "state": "done"},
+      {"label": "DTH Hammer", "state": "pending"},
+      {"label": "Compressor", "state": "pending"},
+      {"label": "Tungsten Bit", "state": "pending"}
+    ]
+    RULES FOR build_checklist:
+    * Use the SAME 4-6 component labels across ALL scenes so viewers watch them progressively unlock from "pending" -> "done"!
+    * On a scene where a naive attempt FAILS, you may temporarily mark the current obstacle item as "failed" (red X) OR show the failure in callout_badge ("FAIL: BIT SNAPPED!", callout_status="fail"), then flip the real solution to "done" (green check) in the next scene!
+    * In the FINAL scene, ALL checklist items MUST be "done"!
+    * Labels MUST be short English/Tanglish (<= 22 chars, Latin ONLY — ZERO Tamil Unicode!).
+- "spec_label": short uppercase top-right telemetry label (<= 22 chars Latin ONLY, e.g. "DEPTH", "PRESSURE", "TEMP", "STAGE 3")
+- "spec_value": short punchy metric (<= 20 chars Latin ONLY, e.g. "1,000 FT", "60 BAR", "1,500 C", "100% READY")
+- "callout_badge": short 2-4 word status badge (<= 26 chars Latin ONLY, e.g. "FAIL: SOIL COLLAPSED", "UNLOCKED: DTH HAMMER", "ALL 6 PARTS READY")
+- "callout_status": one of ["fail", "unlock", "info"]
+- "visual_prompt_1": ULTRA-SPECIFIC 3D CGI Blender cutaway scene description (bright daylight or clean studio lighting, sliced geological soil/rock cross-section or transparent half-cut machine/organ shell, cobalt-blue/yellow/brushed-steel parts, ZERO text/labels inside image, ZERO talking heads!).
+- "visual_prompt_2": Tight 3D CGI mechanical/biological MACRO CLOSE-UP zooming directly into the active part being explained in this scene (e.g. rotating tungsten carbide buttons shattering granite rock, copper cooling coils, opening heart valve).
+- "stock_query_1": 3-word English topic query (backup only).
+- "stock_query_2": 3-word English detail query (backup only).
+"""
+
+    build3d_rules = (
+        f"GENRE: {genre['name']} — {genre['description']}\n"
+        f"VISUAL WORLD: {genre['visual_world_cue']}\n"
+        "ZERO-TO-BUILD / WHAT'S INSIDE 3D EXPLAINER RULES:\n"
+        "- Open Scene 1 with a super-relatable curiosity hook question ('Can a giant household drill dig a 1,000 ft borewell? Let's build one from ZERO!' / 'What is hiding inside...?').\n"
+        "- Follow the addictive PROBLEM -> TEST -> FAILURE ('X') -> ADD REAL ENGINEERING PART ('✓') -> NEXT OBSTACLE -> FINAL COMPLETE WORKING SYSTEM progression!\n"
+        "- Explain REAL accurate engineering/science physics in super simple, enthusiastic spoken Tamil that a 12-year-old AND an engineer both love.\n"
+        "- NEVER invent unrelated salary/finance/EMI/SIP examples! Keep 100% focused on the machine/object/process/organ being built or sliced open.\n"
+        "- Every visual_prompt MUST describe clean 3D CGI cutaway cross-sections or exploded mechanical/scientific macro views — NEVER talking people or random portraits!\n"
+    )
+
+    long_scenes: list[dict[str, Any]] = []
+    meta_src: dict[str, Any] = {}
+
+    if mode in ("long", "both"):
+        if is_deep:
+            p1 = f"""Write ACT 1 (Hook Question, First Naive Test Failure & First 2 Components — Scenes 1 to 4, 65-85 spoken Tamil words EACH!) of an 8-minute 3D Cutaway Zero-to-Build Tamil explainer!
+TOPIC: {story.title}
+BRIEF: {story.summary}
+{continuity}
+{build3d_rules}
+{lang_guide}
+{build3d_schema}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "Viral curiosity-hook Tamil 3D Build / What's Inside title{part_suffix} (max 92 chars)",
+  "youtube_description": "Engaging 2-paragraph Tamil + English engineering explainer description",
+  "tags": {json.dumps([t.lstrip('#') for t in genre.get('hashtags', '').split() if t][:6])},
+  "thumbnail_headline": "Short punchy 4-5 word Tanglish/English curiosity hook (Latin ONLY!)",
+  "thumbnail_left_badge": "WHAT'S INSIDE",
+  "thumbnail_right_badge": "{(f'3D BUILD PT {ep_num}' if part_suffix else '3D CUTAWAY')}",
+  "short_title": "{story.title[:70]} #Shorts",
+  "episode_summary": "1-sentence engineering build summary",
+  "scenes": [ ...EXACTLY 4 SCENES (scene_number 1..4)... ]
+}}"""
+            act1 = await _call_llm_json(p1, config)
+            meta_src = act1
+            s1 = act1.get("scenes") or []
+            chk_ref = json.dumps((s1[-1].get("build_checklist") if s1 else []), ensure_ascii=False)
+            r1 = " ".join(str(s.get("caption_tanglish") or "")[:120] for s in s1[-2:])
+            p2 = f"""Continue ACT 2 (Harder Physical Obstacles, Mid-Build Failures & Unlocking Core Engineering Parts — Scenes 5 to 8, 65-85 words EACH!) of the exact same 3D Cutaway build!
+TOPIC: {story.title}
+WHERE ACT 1 ENDED: {r1}
+KEEP EXACT SAME CHECKLIST LABELS AND ADVANCE PROGRESS FROM: {chk_ref}
+{build3d_rules}
+{lang_guide}
+{build3d_schema}
+Return ONLY valid JSON: {{ "scenes": [ ...EXACTLY 4 SCENES (scene_number 5..8)... ] }}"""
+            act2 = await _call_llm_json(p2, config)
+            s2 = act2.get("scenes") or []
+            chk_ref2 = json.dumps((s2[-1].get("build_checklist") if s2 else []), ensure_ascii=False)
+            r2 = " ".join(str(s.get("caption_tanglish") or "")[:120] for s in s2[-2:])
+            p3 = f"""Finish ACT 3 (Final Breakthrough Component, Full 3D System Working Together & Mind-Blowing Conclusion — Scenes 9 to 12, 65-85 words EACH!)!
+TOPIC: {story.title}
+WHERE ACT 2 ENDED: {r2}
+ADVANCE CHECKLIST SO ALL ITEMS ARE "done" BY SCENE 12 (previous state: {chk_ref2})
+{build3d_rules}
+{lang_guide}
+{build3d_schema}
+Return ONLY valid JSON: {{ "scenes": [ ...EXACTLY 4 SCENES (scene_number 9..12)... ] }}"""
+            act3 = await _call_llm_json(p3, config)
+            long_scenes = list(s1) + list(s2) + list(act3.get("scenes") or [])
+        else:
+            p_focus = f"""Write a super-tight, viral 4-minute 3D Cutaway Zero-to-Build Tamil explainer (EXACTLY 8 scenes, 45-62 spoken Tamil words EACH!) from curiosity hook -> naive failure -> component-by-component build unlocks -> complete working machine/system finale!
+TOPIC: {story.title}
+BRIEF: {story.summary}
+{continuity}
+{build3d_rules}
+{lang_guide}
+{build3d_schema}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "Viral curiosity-hook Tamil 3D Build / What's Inside title{part_suffix} (max 92 chars)",
+  "youtube_description": "Engaging 2-paragraph Tamil + English engineering explainer description",
+  "tags": {json.dumps([t.lstrip('#') for t in genre.get('hashtags', '').split() if t][:6])},
+  "thumbnail_headline": "Short punchy 4-5 word Tanglish/English curiosity hook (Latin ONLY!)",
+  "thumbnail_left_badge": "WHAT'S INSIDE",
+  "thumbnail_right_badge": "{(f'3D BUILD PT {ep_num}' if part_suffix else '3D CUTAWAY')}",
+  "short_title": "{story.title[:70]} #Shorts",
+  "episode_summary": "1-sentence engineering build summary",
+  "scenes": [ ...EXACTLY 8 SCENES (scene_number 1..8)... ]
+}}"""
+            meta_src = await _call_llm_json(p_focus, config)
+            long_scenes = list(meta_src.get("scenes") or [])
+
+    short_scenes: list[dict[str, Any]] = []
+    if mode in ("short", "both"):
+        sp = f"""Write a viral, fast-paced 55-second vertical 9:16 3D Cutaway Zero-to-Build Tamil Short (EXACTLY 6 scenes, 16-22 spoken Tamil words EACH!) matching the viral Borewell-build style:
+Scene 1: Curiosity Hook Question + initial checklist ('pending').
+Scenes 2-5: Fast Problem -> Fail ('X') -> Unlock real 3D component ('done') progression!
+Scene 6: Complete working 3D system with ALL checklist items 'done' + crisp closer!
+TOPIC: {story.title}
+BRIEF: {story.summary}
+{build3d_rules}
+{lang_guide}
+{build3d_schema}
+Return ONLY valid JSON:
+{{
+  "character_bible": "{char_bible_default.replace(chr(34), "'")}",
+  "youtube_title": "{story.title[:82]}",
+  "thumbnail_headline": "Short punchy 4-5 word Tanglish/English hook (complete words ONLY!)",
+  "thumbnail_left_badge": "3D CUTAWAY",
+  "thumbnail_right_badge": "ZERO TO BUILD",
+  "short_title": "{story.title[:70]} #Shorts",
+  "episode_summary": "Short 3D cutaway build recap",
+  "scenes": [ ...EXACTLY 6 SCENES (scene_number 1..6)... ]
+}}"""
+        try:
+            sres = await _call_llm_json(sp, config)
+            short_scenes = list(sres.get("scenes") or [])
+            if not meta_src:
+                meta_src = sres
+        except Exception as exc:
+            logger.warning("Dedicated 3D cutaway Short failed (%s); distilling from Long.", exc)
+            if long_scenes:
+                picks = [0, 1, max(0, len(long_scenes) // 3), max(0, (len(long_scenes) * 2) // 3), max(0, len(long_scenes) - 2), len(long_scenes) - 1]
+                short_scenes = [long_scenes[i] for i in dict.fromkeys(min(p, len(long_scenes) - 1) for p in picks)]
+
+    if not long_scenes and short_scenes:
+        long_scenes = list(short_scenes)
+
+    return {
+        "character_bible": str(meta_src.get("character_bible") or char_bible_default),
+        "youtube_title": meta_src.get("youtube_title", story.title[:88]),
+        "youtube_description": meta_src.get("youtube_description", story.summary or story.title),
+        "tags": meta_src.get("tags", [t.lstrip("#") for t in genre.get("hashtags", "").split() if t] or ["QuantumFacts"]),
+        "thumbnail_headline": meta_src.get("thumbnail_headline") or story.title,
+        "thumbnail_left_badge": meta_src.get("thumbnail_left_badge", "WHAT'S INSIDE"),
+        "thumbnail_right_badge": meta_src.get("thumbnail_right_badge", f"PART {ep_num}" if part_suffix else "3D BUILD"),
+        "short_title": meta_src.get("short_title", f"{story.title[:70]} #Shorts"),
+        "episode_summary": meta_src.get("episode_summary", story.summary[:220]),
+        "scenes": long_scenes,
+        "short_scenes": short_scenes or long_scenes[:6],
+    }
+
+
 def _genre_fallback_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
-    """Genre-aware emergency fallback so comedies, Christmas stories & Christmas info NEVER fall back to Dubai finance!"""
-    content_mode = config.get("content_mode", "pov_life_finance")
+    """Genre-aware emergency fallback so 3D explainers & documentaries NEVER fall back to Dubai finance!"""
+    content_mode = config.get("content_mode", "how_machines_build_3d")
     genre = get_genre(content_mode)
     ep_num = int(config.get("episode_number") or 1)
     char_bible = str(config.get("series_character_bible") or genre.get("default_character_bible") or "")
+
+    if genre["pipeline_kind"] == "how_it_works_3d":
+        scenes = [
+            {
+                "scene_number": 1,
+                "emotion": "shocked_hook",
+                "sfx_cue": "whoosh",
+                "skip_motion_beat": True,
+                "narration": "ஒரு சாதாரண பெரிய டிரில்லிங் மெஷினை வச்சு ஆயிரம் அடி ஆழத்துக்கு போர் போட முடியுமா? வாங்க ஜீரோல இருந்து ஒரு போர் வண்டியை நாமளே பில்ட் பண்ணிப் பார்க்கலாம்!",
+                "caption_tanglish": "Oru saadhaara periya drilling machine vachu 1,000 adi bore poda mudiyuma? Vaanga Zero-la irundhu oru bore vandi build panni paarkkalaam!",
+                "build_checklist": [
+                    {"label": "Drill Pipe", "state": "pending"},
+                    {"label": "Casing Pipe", "state": "pending"},
+                    {"label": "DTH Hammer", "state": "pending"},
+                    {"label": "Tungsten Bit", "state": "pending"},
+                ],
+                "spec_label": "TARGET DEPTH",
+                "spec_value": "1,000 FT",
+                "callout_badge": "ZERO TO BUILD",
+                "callout_status": "info",
+                "visual_prompt_1": "Bright daylight South Indian residential yard 3D CGI cutaway showing a cordless drill beside deep vertical underground soil strata cross-section",
+                "visual_prompt_2": "Close-up 3D CGI cutaway of layered sandy clay topsoil above dark brown earth and solid grey granite bedrock",
+                "stock_query_1": "geological soil rock layers",
+                "stock_query_2": "industrial drill steel machinery",
+            },
+            {
+                "scene_number": 2,
+                "emotion": "dramatic_twist",
+                "sfx_cue": "suspense_hit",
+                "skip_motion_beat": True,
+                "narration": "முதல்ல மணலும் களிமண்ணும் இருக்குற பகுதியில வெறும் பைப்ப இறக்கினா பக்கவாட்டு மண் இடிஞ்சு விழுந்துடும்! அதனால சுழலுற ஸ்டீல் டிரில் பைப்பும் நீல கலர் கேசிங் பைப்பும் சேர்க்கிறோம்!",
+                "caption_tanglish": "Mudhalla manalum kalimannum irukkura pagudhiyila verum pipe irakkina man idinju vizhundhudum! Adhanaala steel Drill Pipe-um blue Casing Pipe-um serkkirom!",
+                "build_checklist": [
+                    {"label": "Drill Pipe", "state": "done"},
+                    {"label": "Casing Pipe", "state": "done"},
+                    {"label": "DTH Hammer", "state": "pending"},
+                    {"label": "Tungsten Bit", "state": "pending"},
+                ],
+                "spec_label": "DEPTH REACHED",
+                "spec_value": "120 FT",
+                "callout_badge": "UNLOCKED: CASING PIPE",
+                "callout_status": "unlock",
+                "visual_prompt_1": "Vertical 3D CGI subsurface geological cutaway of a bright cobalt-blue casing pipe lining a borehole shaft through sandy tan clay soil with threaded steel drill pipe spinning inside",
+                "visual_prompt_2": "Macro 3D cutaway close-up of cobalt-blue rotary head driving heavy steel drill pipe joints cleanly downward",
+                "stock_query_1": "blue steel industrial pipe",
+                "stock_query_2": "heavy drilling rig engineering",
+            },
+            {
+                "scene_number": 3,
+                "emotion": "excited_reveal",
+                "sfx_cue": "chime",
+                "skip_motion_beat": True,
+                "narration": "கீழே கடினமான கிரானைட் பாறை வந்ததும் சாதாரண பிட் உடைஞ்சுடும்! இப்போ ஹை பிரஷர் ஏர் கம்ப்ரஸர், டிடிஎச் ஹேமர், மற்றும் டங்ஸ்டன் கார்பைட் பற்கள் சேர்த்தா பாறையைத் தூளாக்கி ஆயிரம் அடியில தண்ணி எடுக்கும்!",
+                "caption_tanglish": "Keezhe kadinamaana granite paarai vandhadhum normal bit odainjudum! Ippo Air Compressor, DTH Hammer & Tungsten Carbide teeth serthaa paaraiyai thoolaakki 1,000 adiyila thanni edukum!",
+                "build_checklist": [
+                    {"label": "Drill Pipe", "state": "done"},
+                    {"label": "Casing Pipe", "state": "done"},
+                    {"label": "DTH Hammer", "state": "done"},
+                    {"label": "Tungsten Bit", "state": "done"},
+                ],
+                "spec_label": "BUILD COMPLETE",
+                "spec_value": "1,000 FT OK",
+                "callout_badge": "ALL 4 PARTS READY",
+                "callout_status": "unlock",
+                "visual_prompt_1": "Exploded 3D CGI cross-section inside speckled grey granite bedrock showing a steel DTH pneumatic hammer cylinder pounding a heavy tungsten carbide button drill bit with shockwave dust rings",
+                "visual_prompt_2": "Full sunlit 3D CGI isometric view of a complete yellow and blue South Indian borewell drilling truck pumping crystal-clear underground water cleanly to the surface",
+                "stock_query_1": "granite rock mining drill",
+                "stock_query_2": "heavy yellow engineering truck",
+            },
+        ]
+        return _clean_storyboard(
+            {
+                "character_bible": char_bible,
+                "youtube_title": story.title[:88],
+                "youtube_description": f"{story.title}\n\n{story.summary[:400]}",
+                "tags": ["WhatsInsideTamil", "3DExplainerTamil", "EngineeringTamil", "QuantumFacts"],
+                "thumbnail_headline": story.title[:38],
+                "thumbnail_left_badge": "WHAT'S INSIDE",
+                "thumbnail_right_badge": "3D BUILD",
+                "short_title": f"{story.title[:70]} #Shorts",
+                "episode_summary": story.summary[:220],
+                "scenes": scenes,
+                "short_scenes": scenes,
+            },
+            story,
+        )
 
     if genre["pipeline_kind"] == "comedy_skit":
         scenes = [
@@ -1242,10 +1542,15 @@ def _genre_fallback_storyboard(story: NewsStory, config: dict[str, Any]) -> dict
 
 async def generate_storyboard(story: NewsStory, config: dict[str, Any]) -> dict[str, Any]:
     mode = config.get("video_mode", "both")
-    content_mode = config.get("content_mode", "pov_life_finance")
+    content_mode = config.get("content_mode", "how_machines_build_3d")
     genre = get_genre(content_mode)
     pipeline_kind = genre.get("pipeline_kind", "pov_narrative")
     try:
+        if pipeline_kind == "how_it_works_3d":
+            logger.info("Generating 3D CUTAWAY ZERO-TO-BUILD / WHAT'S INSIDE explainer storyboard (%s)...", genre["name"])
+            sb = await _generate_how_it_works_3d_storyboard(story, config)
+            return _clean_storyboard(sb, story)
+
         if pipeline_kind == "comedy_skit":
             logger.info("Generating realistic multi-speaker TAMIL COMEDY SERIES screenplay (%s)...", genre["name"])
             sb = await _generate_comedy_skit_storyboard(story, config)

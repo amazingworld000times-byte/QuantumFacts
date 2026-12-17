@@ -245,7 +245,7 @@ def test_4_pre_upload_gate_blocks_youtube_on_unfixed_flaw():
     init_db()
     cfg = dict(DEFAULT_SETTINGS)
     cfg["video_mode"] = "short"
-    cfg["content_mode"] = "tamil_court_comedy"
+    cfg["content_mode"] = "how_machines_build_3d"
     cfg["dry_run"] = False  # Live upload mode!
     cfg["strict_pre_upload_qa"] = True
     cfg["delete_source_after_upload"] = True
@@ -286,15 +286,15 @@ def test_4_pre_upload_gate_blocks_youtube_on_unfixed_flaw():
 
 
 def test_5_full_end_to_end_dry_run_passes_all_gates():
-    """Run a real live end-to-end Tamil Court Comedy Short dry-run through ALL 4 gates -> verify 100% PASS!"""
+    """Run a real live end-to-end 3D Machines Zero-to-Build Short dry-run through ALL 4 gates -> verify 100% PASS!"""
     init_db()
     cfg = dict(DEFAULT_SETTINGS)
     cfg["video_mode"] = "short"
-    cfg["content_mode"] = "tamil_court_comedy"
+    cfg["content_mode"] = "how_machines_build_3d"
     cfg["visual_style"] = "realistic_cinema"
     cfg["episode_format"] = "shorts_focused"
     cfg["episode_number"] = 1
-    cfg["bgm_mood"] = "comedy_jaunty"
+    cfg["bgm_mood"] = "epic_cinematic"
     cfg["caption_style"] = "tanglish_karaoke"
     cfg["dry_run"] = True
     cfg["strict_pre_upload_qa"] = True

@@ -451,8 +451,8 @@ COMPLETE SCREENPLAY:
 
 STRICT END-TO-END QUALITY CRITERIA (FAIL ONLY if a REAL critical flaw exists):
 1. COMPLETE NARRATIVE ARC & CONCLUSION: Does the story flow cleanly from Hook -> Development -> Climax/Twist -> SATISFYING CONCLUSION?
-   - For comedy_skit: The final scene (or climax + final scene) MUST deliver a clear twist verdict / punchline / closing reaction so the skit feels complete and funny (do NOT fail if the final scene cleanly delivers the verdict & punchline in 1 crisp closing line!).
-   - For story_drama: MUST resolve the conflict/miracle/mystery cleanly with an emotional or shocking complete ending!
+   - For how_it_works_3d: MUST progress logically from the opening 'Can it work / What's inside?' curiosity hook through clear step-by-step problems/components to a complete working machine/system conclusion (NEVER stop mid-build!).
+   - For story_drama: MUST resolve the conflict/mystery cleanly with an emotional or shocking complete ending!
    - For pov_narrative / documentary_info: MUST deliver a clear final verdict, takeaway lesson, or complete closing summary (NEVER stop mid-explanation!).
 2. ZERO ABRUPT NARRATION: Judge narration completeness on `narration_ta` (the spoken Tamil script!). Every scene MUST be complete natural spoken Tamil sentences — NO mid-sentence cutoffs, NO sudden unexplained jumps, NO verbatim duplicate scenes.
 3. VISUAL-STORY ALIGNMENT: Every scene's visual_prompt_1 MUST depict the action/character/setting being spoken about (authentic South Indian setting & Indian ₹500 notes if money appears, NEVER US dollar bills or totally off-topic scenes).

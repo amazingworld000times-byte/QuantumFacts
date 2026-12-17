@@ -182,12 +182,22 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
         r = client.post("/login", data={"username": env.ADMIN_USERNAME, "password": env.ADMIN_PASSWORD}, follow_redirects=False)
         assert r.status_code == 302
         ov = client.get("/api/overview").json()
-        assert len(ov["genres"]) == 8, f"Expected 8 genres, got {len(ov['genres'])}"
-        assert len(ov["series"]) == 8
+        assert len(ov["genres"]) == 9, f"Expected 9 genres, got {len(ov['genres'])}"
+        assert len(ov["series"]) == 9
         genre_ids = {g["id"] for g in ov["genres"]}
-        for required in ("tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy", "pov_life_finance", "world_amazing_realistic", "tamil_mystery_thriller"):
+        for required in (
+            "how_machines_build_3d",
+            "whats_inside_home_3d",
+            "how_things_made_3d",
+            "human_body_science_3d",
+            "pov_life_finance",
+            "world_amazing_realistic",
+            "tamil_history_biographies",
+            "ai_tech_future",
+            "tamil_mystery_thriller",
+        ):
             assert required in genre_ids, f"Missing genre: {required}"
-        for retired in ("christmas_stories", "christmas_info"):
+        for retired in ("christmas_stories", "christmas_info", "tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy"):
             assert retired not in genre_ids, f"Retired genre still present: {retired}"
         assert len(ov["visual_styles"]) == 4
         assert any(v["id"] == "animated_100" for v in ov["visual_styles"])
@@ -197,12 +207,12 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
         assert ov["settings"]["hf_lipsync_space"] == "fffiloni/EchoMimic"
         assert len(ov["mixer_preview"]) == 6
 
-        # Test Comedy Boost preset & mixer rotation
-        pr = client.post("/api/series/preset", json={"preset": "comedy_boost"})
+        # Test Understanding Things 3D Boost preset & mixer rotation
+        pr = client.post("/api/series/preset", json={"preset": "understanding_boost"})
         assert pr.status_code == 200, pr.text
         pdata = pr.json()
-        court_s = next(s for s in pdata["series"] if s["genre_id"] == "tamil_court_comedy")
-        assert court_s["enabled_in_mixer"] is True and court_s["mixer_weight"] == 3
+        mach_s = next(s for s in pdata["series"] if s["genre_id"] == "how_machines_build_3d")
+        assert mach_s["enabled_in_mixer"] is True and mach_s["mixer_weight"] == 3
         assert len(pdata["mixer_preview"]) == 6
 
         # Test PUT /api/series saving visual style, playlist title, and Part #
@@ -215,27 +225,27 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
                 "auto_add_to_playlist": True,
                 "series": [
                     {
-                        "genre_id": "tamil_court_comedy",
+                        "genre_id": "how_machines_build_3d",
                         "enabled_in_mixer": True,
-                        "mixer_weight": 2,
+                        "mixer_weight": 3,
                         "next_episode_number": 1,
-                        "playlist_title": "Tamil Court Comedy Series - Unexpected Theerppu",
+                        "playlist_title": "Zero-to-Build 3D Machines & Vehicles in Tamil | QuantumFacts",
                         "auto_playlist": True,
-                        "youtube_category_id": "23",
+                        "youtube_category_id": "28",
                     }
                 ],
             },
         )
         assert sv.status_code == 200, sv.text
         # Restore balanced default preset
-        client.post("/api/series/preset", json={"preset": "comedy_finance_all"})
+        client.post("/api/series/preset", json={"preset": "build_finance_science"})
 
     # Test mixer advancement & series episode progression (then restore)
     picked = pick_next_mixer_genre(advance_cursor=False)
     assert picked["genre_id"] in genre_ids
-    adv = advance_series_episode("tamil_court_comedy", episode_number=1, episode_title="Test Case Part 1", episode_summary="Fun twist")
+    adv = advance_series_episode("how_machines_build_3d", episode_number=1, episode_title="Borewell 3D Build Part 1", episode_summary="1,000ft drilling rig from zero")
     assert adv["next_episode_number"] == 2
-    upsert_series_config("tamil_court_comedy", {"next_episode_number": 1, "past_episodes": []})
+    upsert_series_config("how_machines_build_3d", {"next_episode_number": 1, "past_episodes": []})
 
     # Test YouTube playlist scope detector
     assert token_has_playlist_scope('{"scopes":["https://www.googleapis.com/auth/youtube"]}') is True
@@ -253,33 +263,33 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
     import shutil
     shutil.rmtree(tmp_sfx, ignore_errors=True)
 
-    # Test Mystery & World Facts seed discovery + storyboard structure
+    # Test Zero-to-Build 3D & Mystery seed discovery + storyboard structure
     async def _check_genres():
-        s_story = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="tamil_mystery_thriller", episode_number=1)
-        assert "Part 1" in s_story.title
-        s_info = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="world_amazing_realistic", episode_number=1)
-        assert len(s_info.title) > 5
-        cfg_mys = dict(DEFAULT_SETTINGS)
-        cfg_mys["video_mode"] = "short"
-        cfg_mys["content_mode"] = "tamil_mystery_thriller"
-        cfg_mys["episode_number"] = 1
-        sb = await generate_storyboard(s_story, cfg_mys)
+        s_mach = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="how_machines_build_3d", episode_number=1)
+        assert "Part 1" in s_mach.title
+        s_home = await pick_best_story(rss_feeds=[], covered_hashes=[], blocked_keywords="", content_mode="whats_inside_home_3d", episode_number=1)
+        assert len(s_home.title) > 5
+        cfg_3d = dict(DEFAULT_SETTINGS)
+        cfg_3d["video_mode"] = "short"
+        cfg_3d["content_mode"] = "how_machines_build_3d"
+        cfg_3d["episode_number"] = 1
+        sb = await generate_storyboard(s_mach, cfg_3d)
         assert len(sb.get("short_scenes") or []) >= 2
-        assert any(sc.get("speaker_voice_role") for sc in sb["short_scenes"]), "Mystery story should have multi-speaker roles!"
-        return s_story.title, s_info.title
+        assert any(sc.get("build_checklist") for sc in sb["short_scenes"]), "3D Zero-to-Build should include gamified build_checklist!"
+        return s_mach.title, s_home.title
 
     m_st, w_in = asyncio.run(_check_genres())
-    print(f"[PASS] V10.4 8-Genre Registry (Christmas removed), Mixer Presets, Mystery ('{m_st[:48]}...'), World Facts ('{w_in[:48]}...'), 5 BGM moods, 4 SFX cues & Playlist Scope checks passed!")
+    print(f"[PASS] V13 9-Genre Registry (Comedy removed, 4 Understanding-Things 3D genres added), Mixer Presets, Machines 3D ('{m_st[:48]}...'), Home 3D ('{w_in[:48]}...') passed!")
 
-    # Live End-to-End Dry-Run Render: Tamil Court Comedy Part 1 (Realistic Cinema + Multi-Speaker Tamil Voices + Gavel SFX + Comedy BGM!)
-    job_id = "job_smoke_v8_court_comedy"
+    # Live End-to-End Dry-Run Render: Zero-to-Build 3D Machines Part 1 (Borewell Rig + Build Checklist HUD!)
+    job_id = "job_smoke_v13_machines_3d"
     cfg = dict(DEFAULT_SETTINGS)
     cfg["video_mode"] = "short"
-    cfg["content_mode"] = "tamil_court_comedy"
+    cfg["content_mode"] = "how_machines_build_3d"
     cfg["visual_style"] = "realistic_cinema"
     cfg["episode_format"] = "focused_3_4m"
     cfg["episode_number"] = 1
-    cfg["bgm_mood"] = "comedy_jaunty"
+    cfg["bgm_mood"] = "epic_cinematic"
     cfg["caption_style"] = "tanglish_karaoke"
     cfg["dry_run"] = True
     cfg["delete_source_after_upload"] = True
@@ -290,17 +300,17 @@ def test_v8_genres_mixer_playlists_and_comedy_render():
     cfg["rss_feeds"] = []
     cfg["anchor"] = DEFAULT_ANCHORS[0]
     cfg["target_short_seconds"] = 36
-    cfg["series_character_bible"] = get_series_config("tamil_court_comedy")["character_bible"]
+    cfg["series_character_bible"] = get_series_config("how_machines_build_3d")["character_bible"]
 
     res = asyncio.run(run_pipeline(job_id, cfg, local_db=True))
-    assert res["status"] == "completed", f"Court Comedy V8 render failed: {res}"
+    assert res["status"] == "completed", f"Machines 3D V13 render failed: {res}"
     assert res["source_deleted"] == 1
     preview_dir = BASE_DIR / "preview_artifacts"
     short_mp4 = preview_dir / "final_short.mp4"
     ok_stream, rep = probe_video_and_audio_quality(short_mp4, 1080, 1920)
-    assert ok_stream, f"V8 Court Comedy quality probe failed: {rep}"
+    assert ok_stream, f"V13 Machines 3D quality probe failed: {rep}"
     print(
-        f"[PASS] Full V8 Multi-Speaker Realistic Tamil Court Comedy Part 1 dry-run render passed "
+        f"[PASS] Full V13 Zero-to-Build 3D Machines Part 1 dry-run render passed "
         f"({rep['resolution']} @ {rep['bitrate_kbps']} kbps, audio {rep['audio_mean_db']}dB, freed {res['freed_mb']} MB)!"
     )
 

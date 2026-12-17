@@ -47,6 +47,13 @@ STYLIZED_3D_CINEMA_PREFIX = (
     "expressive South Indian characters with warm studio rim lighting, rich textures, clean depth-of-field, "
     "balanced framing with generous headroom above heads, strictly NO text, NO words, NO letters, NO watermarks"
 )
+CUTAWAY_3D_EXPLAINER_PREFIX = (
+    "ULTRA HIGH RESOLUTION 4K clean 3D CGI Blender engineering and science cutaway animation still, "
+    "crisp daylight or bright studio lighting, vibrant industrial colors (cobalt blue machinery, bright yellow accents, "
+    "brushed steel pipes, textured geological soil-and-granite cross-section or half-sliced transparent 3D shell revealing internal parts), "
+    "isometric or vertical cross-section cutaway explainer composition with clean breathing room in top-left corner, "
+    "strictly NO human talking head, NO text, NO words, NO letters, NO numbers, NO labels, NO arrows, NO watermarks"
+)
 POV_COMIC_STYLE_PREFIX = REALISTIC_CINEMA_STYLE_PREFIX
 
 AI_HORDE_MODELS = [
@@ -498,12 +505,18 @@ def build_realistic_prompt(
     genre = get_genre(content_mode)
     world_cue = str(genre.get("visual_world_cue") or "").strip()
     is_3d = (visual_style or "").strip() == "stylized_3d_cinema"
+    is_cutaway_3d = genre.get("pipeline_kind") == "how_it_works_3d"
     is_talking = genre.get("pipeline_kind") in ("comedy_skit", "story_drama")
-    base_prefix = STYLIZED_3D_CINEMA_PREFIX if is_3d else REALISTIC_CINEMA_STYLE_PREFIX
+    if is_cutaway_3d:
+        base_prefix = CUTAWAY_3D_EXPLAINER_PREFIX
+    elif is_3d:
+        base_prefix = STYLIZED_3D_CINEMA_PREFIX
+    else:
+        base_prefix = REALISTIC_CINEMA_STYLE_PREFIX
     framing = (
-        "cinematic 16:9 widescreen 4K shot with clean headroom above heads"
+        "cinematic 16:9 widescreen 4K shot with clean headroom"
         if orientation == "landscape"
-        else "vertical 9:16 cinema 4K shot with open headroom in top 25% above subject"
+        else "vertical 9:16 4K composition with open top-left breathing space above main cutaway subject"
     )
     if is_talking and (visual_style in ("animated_100", "realistic_lipsync") or genre.get("pipeline_kind") == "comedy_skit"):
         framing += (
@@ -511,8 +524,8 @@ def build_realistic_prompt(
             "clear expressive face looking toward camera, natural relaxed shoulders and hands (no awkward raised hands), "
             "soft shallow-depth bokeh background with NO competing second foreground face"
         )
-    world_part = f"World & Wardrobe: {world_cue[:210]}. " if world_cue else ""
-    char_part = f"Cast: {character_bible.strip()[:260]}. " if character_bible.strip() else ""
+    world_part = f"World & Materials: {world_cue[:210]}. " if world_cue else ""
+    char_part = f"Cast: {character_bible.strip()[:260]}. " if (character_bible.strip() and not is_cutaway_3d) else ""
     scene_part = scene_prompt.strip()[:380]
     return f"{base_prefix}, {framing}. {world_part}{char_part}Scene: {scene_part}"
 
@@ -852,10 +865,10 @@ async def acquire_realistic_scene_image(
     if poll_img and poll_img.exists():
         return poll_img
 
-    # 4. AI Horde Free GPU Photorealistic backup BEFORE stock photos for character stories & comedies
-    # (NEVER substitute random Western StockSnap photos like yoga/cityscapes for Tamil comedy/story characters!)
+    # 4. AI Horde Free GPU backup BEFORE stock photos for character stories & 3D cutaways
+    # (NEVER substitute random Western StockSnap photos for 3D mechanical cutaways or Tamil story characters!)
     genre_kind = get_genre(content_mode).get("pipeline_kind", "")
-    is_character_story = genre_kind in ("comedy_skit", "story_drama")
+    is_character_story = genre_kind in ("comedy_skit", "story_drama", "how_it_works_3d")
     if is_character_story and not tracker.horde_unavailable:
         horde_img = await generate_realistic_ai_horde(cinema_prompt, out_path, tracker, orientation=orientation)
         if horde_img and horde_img.exists():
@@ -1281,8 +1294,12 @@ async def acquire_realistic_visual_shot(
     content_mode = str(config.get("content_mode") or "pov_life_finance")
     genre = get_genre(content_mode)
     is_talking = genre["pipeline_kind"] in ("comedy_skit", "story_drama")
-    # Comedy skits & 3D Cinema need consistent cast visuals rather than random stock footage on character shots!
-    allow_stock_here = enable_stock_vid and (visual_style != "stylized_3d_cinema") and (genre["pipeline_kind"] != "comedy_skit")
+    # 3D Cutaway explainers & 3D Cinema need consistent 3D mechanical visuals rather than random stock footage!
+    allow_stock_here = (
+        enable_stock_vid
+        and (visual_style != "stylized_3d_cinema")
+        and (genre["pipeline_kind"] not in ("comedy_skit", "how_it_works_3d"))
+    )
 
     # Option A: Real moving HD B-roll video (for B-roll cuts on documentaries/POV or when Cloudflare quota exhausted)
     if allow_stock_here and (prefer_real_stock_video or tracker.cf_exhausted):

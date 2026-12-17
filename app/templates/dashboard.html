@@ -14,8 +14,8 @@
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-600 flex items-center justify-center text-xl shadow-lg text-slate-950 font-black">🎬</div>
         <div>
-          <h1 class="text-lg font-bold tracking-tight text-white">QuantumFacts — Tamil Multi-Genre Realistic AI Studio</h1>
-          <p class="text-xs text-slate-400">8 Genres (Comedies, POV Finance, Mystery, Science, History &amp; AI/Tech) • Realistic Cinema &amp; Multi-Speaker Tamil Voices • Auto-Mixer &amp; YouTube Playlists • 100% Free</p>
+          <h1 class="text-lg font-bold tracking-tight text-white">QuantumFacts — Tamil 3D Cutaway &amp; Multi-Genre AI Studio</h1>
+          <p class="text-xs text-slate-400">9 Genres (Zero-to-Build 3D Machines, What's Inside Home, How It's Made, Human Body, POV Finance, Science, History, AI &amp; Mystery) • 3D Checklists &amp; Playlists • 100% Free</p>
         </div>
       </div>
 
@@ -76,8 +76,8 @@
       <div class="glass-card rounded-2xl p-6">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
-            <h2 class="text-lg font-bold text-white">Launch Realistic Multi-Genre Video Pipeline</h2>
-            <p class="text-xs text-slate-400">Pick ANY of the 10 genres (or Auto-Mixer), choose your visual style &amp; episode length, and auto-add the finished video straight to its YouTube Playlist!</p>
+            <h2 class="text-lg font-bold text-white">Launch 3D Cutaway &amp; Multi-Genre Video Pipeline</h2>
+            <p class="text-xs text-slate-400">Pick ANY of the 9 genres (or Auto-Mixer), choose your visual style &amp; episode length, and auto-add the finished video straight to its YouTube Playlist!</p>
           </div>
           <button id="btn-refresh-overview" class="text-xs px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800">Refresh</button>
         </div>
@@ -90,10 +90,10 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Visual Creation Style</label>
             <select id="run-visual-style" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="animated_100">🎬 100% AI-Animated Cinema (Kaggle Free 30h/wk GPU + Tamil Lip-Sync!)</option>
-              <option value="realistic_cinema">Realistic Tamil Cinema (Court Comedy 4K Look)</option>
-              <option value="realistic_lipsync">Realistic Cinema + Lip-Sync Close-Ups</option>
-              <option value="stylized_3d_cinema">Consistent 3D Cinema Animation</option>
+              <option value="realistic_cinema">3D Cutaway &amp; Realistic 4K Cinema (Recommended • $0.00!)</option>
+              <option value="stylized_3d_cinema">Full 3D Explainer / Isometric Cutaway Style</option>
+              <option value="animated_100">🎬 100% AI-Animated Cinema &amp; 3D Motion (Kaggle + HF GPU)</option>
+              <option value="realistic_lipsync">Realistic Cinema + Lip-Sync (Story/Mystery)</option>
             </select>
           </div>
           <div>
@@ -107,17 +107,17 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Episode Length / Pacing</label>
             <select id="run-episode-format" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="auto_by_genre">Auto by Genre (3-4m Comedy • 8-10m Info)</option>
+              <option value="auto_by_genre">Auto by Genre (3-5m 3D Build • 8-10m Info)</option>
               <option value="shorts_focused">Shorts Series Focus (45-60s)</option>
-              <option value="focused_3_4m">Focused Episode (3-4 min)</option>
-              <option value="deep_8_10m">Deep Episode / Compilation (8-10 min)</option>
+              <option value="focused_3_4m">Focused Episode (3-5 min)</option>
+              <option value="deep_8_10m">Deep Episode / Full Breakdown (8-10 min)</option>
             </select>
           </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Narrator Voice <span class="text-amber-300/80">(Comedies &amp; Dramas auto-cast Multi-Speaker!)</span></label>
+            <label class="block text-xs text-slate-400 mb-1">Narrator Voice <span class="text-amber-300/80">(Mystery Dramas auto-cast Multi-Speaker!)</span></label>
             <select id="run-anchor-id" class="w-full rounded-xl px-3 py-2 text-sm"></select>
           </div>
           <div>
@@ -201,19 +201,19 @@
           <div>
             <label class="block text-xs text-slate-400 mb-1">Default Visual Creation Style (All Genres)</label>
             <select id="mix-visual-style" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="animated_100">🎬 100% AI-Animated Cinema (Kaggle Free 30h/wk GPU + Tamil Lip-Sync!)</option>
-              <option value="realistic_cinema">Realistic Tamil Cinema (Live-Action 4K + AI Motion)</option>
-              <option value="realistic_lipsync">Realistic Cinema + Lip-Sync Close-Ups</option>
-              <option value="stylized_3d_cinema">Consistent 3D Cinema Animation</option>
+              <option value="realistic_cinema">3D Cutaway &amp; Realistic 4K Cinema (Recommended)</option>
+              <option value="stylized_3d_cinema">Full 3D Explainer / Isometric Cutaway</option>
+              <option value="animated_100">🎬 100% AI-Animated Cinema &amp; 3D Motion (Kaggle + HF GPU)</option>
+              <option value="realistic_lipsync">Realistic Cinema + Lip-Sync (Story/Mystery)</option>
             </select>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Default Episode Length / Pacing</label>
             <select id="mix-episode-format" class="w-full rounded-xl px-3 py-2 text-sm">
-              <option value="auto_by_genre">Auto by Genre (3-4m Comedy • 8-10m Info)</option>
+              <option value="auto_by_genre">Auto by Genre (3-5m 3D Build • 8-10m Info)</option>
               <option value="shorts_focused">Shorts Series Focus (45-60s)</option>
-              <option value="focused_3_4m">Focused Episode (3-4 min)</option>
-              <option value="deep_8_10m">Deep Episode / Compilation (8-10 min)</option>
+              <option value="focused_3_4m">Focused Episode (3-5 min)</option>
+              <option value="deep_8_10m">Deep Episode / Full Breakdown (8-10 min)</option>
             </select>
           </div>
           <label class="flex items-center gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 cursor-pointer">
@@ -228,10 +228,10 @@
         <!-- Quick One-Click Mix Presets -->
         <div class="flex flex-wrap items-center gap-2 pt-1">
           <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider mr-1">Quick Mix Presets:</span>
-          <button type="button" onclick="applyMixPreset('comedy_boost')" class="text-xs px-3 py-1.5 rounded-lg bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/40 font-semibold">🎭 Boost Comedies</button>
-          <button type="button" onclick="applyMixPreset('comedy_finance_all')" class="text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/35 font-semibold">🔥 Comedy + Finance + Mystery</button>
-          <button type="button" onclick="applyMixPreset('comedy_facts_mix')" class="text-xs px-3 py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 hover:bg-sky-500/35 font-semibold">😂 Comedies + Facts Mix</button>
-          <button type="button" onclick="applyMixPreset('enable_all')" class="text-xs px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 hover:bg-purple-500/35 font-semibold">✅ Enable All 8 Genres</button>
+          <button type="button" onclick="applyMixPreset('understanding_boost')" class="text-xs px-3 py-1.5 rounded-lg bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/40 font-semibold">🔧 Boost 3D Understanding Things</button>
+          <button type="button" onclick="applyMixPreset('build_finance_science')" class="text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/35 font-semibold">🧠 3D Build + Finance + Science</button>
+          <button type="button" onclick="applyMixPreset('explainers_mix')" class="text-xs px-3 py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 hover:bg-sky-500/35 font-semibold">🔬 All Explainers &amp; Tech Mix</button>
+          <button type="button" onclick="applyMixPreset('enable_all')" class="text-xs px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 hover:bg-purple-500/35 font-semibold">✅ Enable All 9 Genres</button>
         </div>
 
         <!-- Live Next 6 Scheduled Runs Queue Preview -->
@@ -244,7 +244,7 @@
         </div>
       </div>
 
-      <!-- All 10 Genres Cards Grid -->
+      <!-- All 9 Genres Cards Grid -->
       <div id="series-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
 
       <div class="flex justify-end">
@@ -260,7 +260,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h2 class="text-lg font-bold text-white">Select Natural Tamil Voice Narrator (Male &amp; Female — Voice Only)</h2>
-            <p class="text-xs text-slate-400">Used for single-narrator genres (POV Finance, World Facts, History, AI Tech). Multi-character genres (Court Comedy, Everyday/Family Comedy, Mystery) automatically cast distinct free Gemini voices for every character!</p>
+            <p class="text-xs text-slate-400">Used for single-narrator genres (3D Zero-to-Build Machines, What's Inside Home, How It's Made, Human Body, POV Finance, Science, History &amp; AI Tech). Mystery Dramas automatically cast distinct free Gemini voices for every character!</p>
           </div>
           <button id="btn-new-anchor" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950">+ Add Custom Voice Model</button>
         </div>
@@ -374,11 +374,11 @@
         <div class="rounded-2xl border border-amber-500/30 bg-amber-950/15 p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 class="text-sm font-bold text-amber-300">🎬 Scheduled Realistic Multi-Genre Video Pipeline (All Genres)</h3>
-              <p class="text-xs text-slate-300 mt-0.5">Choose how every scheduled run generates videos across your enabled genres — including 100% unified full-body LongCat-Video-Avatar-1.6 Tamil cinema scenes on 24/7 Lightning L40S GPU.</p>
+              <h3 class="text-sm font-bold text-amber-300">🎬 Scheduled 3D Cutaway &amp; Multi-Genre Video Pipeline (All 9 Genres)</h3>
+              <p class="text-xs text-slate-300 mt-0.5">Choose how every scheduled run generates videos across your enabled genres — crisp 4K 3D Cutaway &amp; Checklists ($0.00/mo via Cloudflare FLUX) or 100% AI-Animated motion via Kaggle Free GPU + HF ZeroGPU.</p>
             </div>
             <button id="btn-enable-all-100-animated" type="button" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 shadow">
-              ⚡ 1-Click: 100% AI-Animated for ALL 10 Genres
+              ⚡ 1-Click: 100% AI-Animated for ALL 9 Genres
             </button>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -394,19 +394,19 @@
             <div>
               <label class="block text-xs text-slate-400 mb-1">Scheduled Visual Creation Style (All Genres)</label>
               <select id="set-visual-style" class="w-full rounded-xl px-3 py-2 text-sm">
-                <option value="animated_100">🎬 100% AI-Animated Cinema (Kaggle Free 30h/wk GPU + Tamil Lip-Sync!)</option>
-                <option value="realistic_cinema">Realistic Tamil Cinema (Live-Action 4K + AI Motion)</option>
-                <option value="realistic_lipsync">Realistic Cinema + Lip-Sync Close-Ups</option>
-                <option value="stylized_3d_cinema">Consistent 3D Cinema Animation</option>
+                <option value="realistic_cinema">3D Cutaway &amp; Realistic 4K Cinema (Recommended)</option>
+                <option value="stylized_3d_cinema">Full 3D Explainer / Isometric Cutaway</option>
+                <option value="animated_100">🎬 100% AI-Animated Cinema &amp; 3D Motion (Kaggle + HF GPU)</option>
+                <option value="realistic_lipsync">Realistic Cinema + Lip-Sync (Story/Mystery)</option>
               </select>
             </div>
             <div>
               <label class="block text-xs text-slate-400 mb-1">Scheduled Episode Length / Pacing</label>
               <select id="set-episode-format" class="w-full rounded-xl px-3 py-2 text-sm">
-                <option value="auto_by_genre">Auto by Genre (3-4m Comedy • 8-10m Info)</option>
+                <option value="auto_by_genre">Auto by Genre (3-5m 3D Build • 8-10m Info)</option>
                 <option value="shorts_focused">Shorts Series Focus (45-60s)</option>
-                <option value="focused_3_4m">Focused Episode (3-4 min)</option>
-                <option value="deep_8_10m">Deep Episode / Compilation (8-10 min)</option>
+                <option value="focused_3_4m">Focused Episode (3-5 min)</option>
+                <option value="deep_8_10m">Deep Episode / Full Breakdown (8-10 min)</option>
               </select>
             </div>
           </div>

@@ -325,32 +325,41 @@ async def api_apply_series_preset(request: Request, _user: str = Depends(require
     cur = list_series_configs()
     updates: list[dict[str, Any]] = []
     mixer_mode = "weighted_mix"
-    if preset == "comedy_boost":
+    if preset == "understanding_boost":
         for s in cur:
             gid = s["genre_id"]
-            if gid in ("tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy"):
+            if gid == "how_machines_build_3d":
                 updates.append({"genre_id": gid, "enabled_in_mixer": True, "mixer_weight": 3})
-            elif gid in ("pov_life_finance", "tamil_mystery_thriller"):
+            elif gid in ("whats_inside_home_3d", "how_things_made_3d", "human_body_science_3d"):
+                updates.append({"genre_id": gid, "enabled_in_mixer": True, "mixer_weight": 2})
+            elif gid == "pov_life_finance":
                 updates.append({"genre_id": gid, "enabled_in_mixer": True, "mixer_weight": 1})
             else:
                 updates.append({"genre_id": gid, "enabled_in_mixer": False, "mixer_weight": 1})
-    elif preset == "comedy_facts_mix":
+    elif preset == "explainers_mix":
         mixer_mode = "round_robin"
-        picks = {"tamil_court_comedy", "tamil_everyday_comedy", "tamil_family_comedy", "pov_life_finance", "world_amazing_realistic"}
+        picks = {
+            "how_machines_build_3d",
+            "whats_inside_home_3d",
+            "how_things_made_3d",
+            "human_body_science_3d",
+            "world_amazing_realistic",
+            "ai_tech_future",
+        }
         for s in cur:
             updates.append({"genre_id": s["genre_id"], "enabled_in_mixer": s["genre_id"] in picks, "mixer_weight": 1})
     elif preset == "enable_all":
         mixer_mode = "round_robin"
         for s in cur:
             updates.append({"genre_id": s["genre_id"], "enabled_in_mixer": True, "mixer_weight": 1})
-    elif preset in ("comedy_finance_all", "comedy_christmas_all"):
+    elif preset in ("build_finance_science", "understanding_all"):
         mixer_mode = "weighted_mix"
         picks = {
-            "tamil_court_comedy": 2,
-            "tamil_everyday_comedy": 1,
-            "tamil_family_comedy": 1,
+            "how_machines_build_3d": 3,
+            "whats_inside_home_3d": 2,
+            "how_things_made_3d": 2,
+            "human_body_science_3d": 1,
             "pov_life_finance": 2,
-            "tamil_mystery_thriller": 1,
             "world_amazing_realistic": 1,
         }
         for s in cur:

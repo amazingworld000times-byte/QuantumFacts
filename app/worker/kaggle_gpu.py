@@ -135,6 +135,51 @@ def _upload_batch_dataset(username: str, ds_slug: str, batch_dir: Path, tag: str
     return ds_ref
 
 
+def _parse_kaggle_seconds(val: Any) -> float:
+    """Parse Kaggle quota duration strings like '21600s' or '46482.881.0s' cleanly into seconds."""
+    s = str(val or "").strip().rstrip("sS")
+    m = re.match(r"^(\d+(?:\.\d+)?)", s)
+    return float(m.group(1)) if m else 0.0
+
+
+def check_kaggle_gpu_quota(min_remaining_sec: float = 300.0) -> tuple[bool, float, str]:
+    """
+    Pre-flight check against Kaggle's official quota_view() API BEFORE pushing a GPU kernel.
+    Prevents 15-minute QUEUED hangs and 'Maximum batch GPU session count of 2 reached' lockups
+    whenever the weekly free GPU quota is exhausted!
+    """
+    ok_auth, _ = _ensure_kaggle_auth_env()
+    if not ok_auth:
+        return False, 0.0, "Kaggle credentials not configured"
+    try:
+        from kaggle.api.kaggle_api_extended import KaggleApi
+
+        api = KaggleApi()
+        api.authenticate()
+        raw = api.quota_view()
+        if isinstance(raw, dict):
+            data = raw
+        else:
+            raw_txt = raw if isinstance(raw, str) else str(raw)
+            data = json.loads(raw_txt)
+        gq = data.get("gpuQuota") or {}
+        used_s = _parse_kaggle_seconds(gq.get("timeUsed"))
+        allowed_s = _parse_kaggle_seconds(gq.get("totalTimeAllowed"))
+        refresh = str(data.get("quotaRefreshTime") or "Saturday 00:00 UTC")
+        if allowed_s > 0:
+            rem_s = max(0.0, allowed_s - used_s)
+            if rem_s < min_remaining_sec:
+                return (
+                    False,
+                    rem_s,
+                    f"Kaggle weekly GPU quota exhausted ({used_s/3600:.1f}h / {allowed_s/3600:.1f}h used; resets {refresh})",
+                )
+            return True, rem_s, f"Kaggle GPU quota ok ({rem_s/3600:.2f}h remaining; resets {refresh})"
+    except Exception as exc:
+        logger.debug("Kaggle quota_view check skipped (%s)", exc)
+    return True, 3600.0, "Kaggle quota check unavailable; proceeding"
+
+
 def _sync_run_kaggle_batch(
     *,
     job_id: str,
@@ -151,6 +196,11 @@ def _sync_run_kaggle_batch(
     ok_auth, username = _ensure_kaggle_auth_env()
     if not scene_requests or not ok_auth:
         return {}
+
+    quota_ok, rem_sec, quota_msg = check_kaggle_gpu_quota()
+    if not quota_ok:
+        raise RuntimeError(quota_msg)
+    logger.info("%s", quota_msg)
 
     ds_slug = os.getenv("KAGGLE_DATASET_SLUG", DEFAULT_DATASET_SLUG).strip() or DEFAULT_DATASET_SLUG
     krn_slug = os.getenv("KAGGLE_KERNEL_SLUG", DEFAULT_KERNEL_SLUG).strip() or DEFAULT_KERNEL_SLUG
@@ -202,7 +252,8 @@ def _sync_run_kaggle_batch(
                     "prompt": str(req.get("prompt") or ""),
                     "orientation": str(req.get("orientation") or "vertical"),
                     "seed": int(req.get("seed") or 42),
-                    "max_audio_sec": float(req.get("max_audio_sec") or (7.5 if prefix.startswith("long") else 11.5)),
+                    "max_audio_sec": float(req.get("max_audio_sec") or (12.0 if prefix.startswith("long") else 10.5)),
+                    "wan_frames": int(req.get("wan_frames") or 65),
                 }
             )
 
@@ -273,7 +324,12 @@ def _sync_run_kaggle_batch(
             if "complete" in low or "error" in low or "cancel" in low:
                 break
             if not saw_running and "queued" in low and (time.time() - t0) > 900:
-                raise RuntimeError(f"Kaggle kernel stayed QUEUED >15 min ({st_txt[:120]})")
+                # Auto-clean stuck queued kernel so zombie sessions NEVER pile up and hit the 2-session limit!
+                try:
+                    _run_kaggle_cli(["kernels", "delete", kernel_ref, "--yes"], timeout=45)
+                except Exception:
+                    pass
+                raise RuntimeError(f"Kaggle kernel stayed QUEUED >15 min ({st_txt[:120]}) — cleared stuck queue slot")
             time.sleep(12)
 
         if "complete" not in final_low:
@@ -341,9 +397,9 @@ async def animate_scenes_batch_kaggle(
 
     from app.worker.visual_engine import validate_real_video_local
 
-    genre = get_genre(config.get("content_mode", "pov_life_finance"))
+    genre = get_genre(config.get("content_mode", "how_machines_build_3d"))
     is_talking = genre["pipeline_kind"] in ("comedy_skit", "story_drama")
-    enable_ls = bool(is_talking or pure_animated_mode)
+    enable_ls = bool(is_talking)
     # Studio V12: Prefer crisp Cloudflare FLUX-2-Klein-4B keyframes when already generated (far better hands & faces
     # than 5-step SDXL!), falling back to 8-step RealVisXL on Kaggle GPU only if no clean FLUX image exists!
     use_stage0 = bool(getattr(tracker, "cf_exhausted", False))

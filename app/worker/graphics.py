@@ -515,6 +515,195 @@ def render_pov_card_overlay_png(
     return out_path
 
 
+def render_build_checklist_overlay_png(
+    out_path: Path,
+    *,
+    width: int = 1920,
+    height: int = 1080,
+    build_checklist: list[dict[str, Any]] | None = None,
+    spec_label: str = "",
+    spec_value: str = "",
+    callout_badge: str = "",
+    callout_status: str = "info",
+    channel_name: str = "QuantumFacts",
+    accent_color: str = "#f5d033",
+) -> Path:
+    """
+    Studio V13 Signature 'Zero-to-Build / What's Inside' 3D Cutaway HUD Overlay:
+      - Top-Left stacked gamified component checklist pills:
+          * pending -> charcoal pill + '?' badge
+          * done    -> emerald-tinted pill + crisp vector green checkmark
+          * failed  -> crimson-tinted pill + crisp vector red 'X'
+      - Top-Right clean Spec / Depth / Layer Pill (e.g. '1,000 FT DEPTH' or 'STAGE 3: GRANITE')
+      - Optional crisp Callout Pill below Spec Pill (green unlock / red fail / gold insight)
+      - 100% vector status icons + Latin/Tanglish draw_mixed_text -> ZERO tofu boxes!
+    """
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    is_vertical = height > width
+    gold_r, gold_g, gold_b = hex_to_rgb(accent_color, (245, 208, 51))
+    gold_fill = (gold_r, gold_g, gold_b, 255)
+
+    pad_x = int(width * (0.028 if not is_vertical else 0.042))
+    pad_y = int(height * (0.036 if not is_vertical else 0.068))
+
+    # 1. Top-Left Gamified Build Checklist Stack (max 6 crisp pills!)
+    steps = [s for s in (build_checklist or []) if isinstance(s, dict) and str(s.get("label") or "").strip()][:6]
+    if steps:
+        pill_h = int(height * (0.048 if not is_vertical else 0.035))
+        pill_gap = int(height * (0.010 if not is_vertical else 0.008))
+        font_sz = int(height * (0.0215 if not is_vertical else 0.0165))
+        icon_d = int(pill_h * 0.66)
+        max_pill_w = int(width * (0.28 if not is_vertical else 0.46))
+
+        cur_y = pad_y
+        for st in steps:
+            lbl = _clean_pill_text(str(st.get("label") or ""), 24)
+            state = str(st.get("state") or "pending").strip().lower()
+            if state in ("done", "complete", "completed", "checked", "pass", "ok", "true"):
+                bg_rgba = (12, 42, 30, 224)
+                border_rgba = (34, 197, 94, 225)
+                circle_rgba = (34, 197, 94, 255)
+                txt_rgba = (236, 253, 245, 255)
+                mode = "done"
+            elif state in ("failed", "fail", "error", "broken", "x"):
+                bg_rgba = (56, 16, 20, 228)
+                border_rgba = (239, 68, 68, 235)
+                circle_rgba = (239, 68, 68, 255)
+                txt_rgba = (254, 226, 226, 255)
+                mode = "failed"
+            else:
+                bg_rgba = (18, 24, 38, 214)
+                border_rgba = (148, 163, 184, 110)
+                circle_rgba = (71, 85, 105, 235)
+                txt_rgba = (203, 213, 225, 235)
+                mode = "pending"
+
+            cur_fsz = font_sz
+            avail_txt_w = max_pill_w - icon_d - 34
+            while measure_mixed_text(draw, lbl, cur_fsz) > avail_txt_w and cur_fsz > 12:
+                cur_fsz -= 2
+            tw = measure_mixed_text(draw, lbl, cur_fsz)
+            pill_w = min(max_pill_w, max(int(width * (0.14 if not is_vertical else 0.28)), icon_d + tw + 38))
+
+            px0, py0 = pad_x, cur_y
+            px1, py1 = px0 + pill_w, py0 + pill_h
+            rad = pill_h // 2
+            draw.rounded_rectangle([px0 + 3, py0 + 4, px1 + 3, py1 + 4], radius=rad, fill=(0, 0, 0, 105))
+            draw.rounded_rectangle([px0, py0, px1, py1], radius=rad, fill=bg_rgba, outline=border_rgba, width=2)
+
+            cx = px0 + int(pill_h * 0.52)
+            cy = py0 + pill_h // 2
+            ir = icon_d // 2
+            draw.ellipse([cx - ir, cy - ir, cx + ir, cy + ir], fill=circle_rgba)
+
+            # Crisp vector status glyph (ZERO font dependency!)
+            if mode == "done":
+                p1 = (cx - int(ir * 0.44), cy + int(ir * 0.04))
+                p2 = (cx - int(ir * 0.10), cy + int(ir * 0.40))
+                p3 = (cx + int(ir * 0.48), cy - int(ir * 0.34))
+                draw.line([p1, p2, p3], fill=(10, 22, 16, 255), width=max(3, int(ir * 0.28)), joint="curve")
+            elif mode == "failed":
+                d = int(ir * 0.38)
+                lw = max(3, int(ir * 0.26))
+                draw.line([(cx - d, cy - d), (cx + d, cy + d)], fill=(255, 255, 255, 255), width=lw)
+                draw.line([(cx + d, cy - d), (cx - d, cy + d)], fill=(255, 255, 255, 255), width=lw)
+            else:
+                q_sz = max(12, int(icon_d * 0.72))
+                qw = measure_mixed_text(draw, "?", q_sz)
+                draw_mixed_text(draw, (cx - qw // 2, cy - int(q_sz * 0.56)), "?", size=q_sz, fill=(241, 245, 249, 255))
+
+            tx = cx + ir + 12
+            ty = py0 + max(4, (pill_h - int(cur_fsz * 1.05)) // 2)
+            draw_mixed_text(draw, (tx, ty), lbl, size=cur_fsz, fill=txt_rgba)
+            cur_y = py1 + pill_gap
+
+    # 2. Top-Right Spec / Depth / Stage Pill
+    s_lbl = _clean_pill_text((spec_label or "").upper(), 28)
+    s_val = _clean_pill_text(spec_value or "", 24)
+    right_y_bottom = pad_y
+    if s_lbl or s_val:
+        lbl_sz = int(height * (0.016 if not is_vertical else 0.013))
+        val_sz = int(height * (0.029 if not is_vertical else 0.022))
+        lw = measure_mixed_text(draw, s_lbl, lbl_sz)
+        vw = measure_mixed_text(draw, s_val, val_sz)
+        box_w = min(
+            int(width * (0.30 if not is_vertical else 0.44)),
+            max(int(width * (0.16 if not is_vertical else 0.30)), max(lw, vw) + 44),
+        )
+        box_h = int(height * (0.092 if not is_vertical else 0.068))
+        x1 = width - pad_x
+        x0 = x1 - box_w
+        y0 = pad_y
+        y1 = y0 + box_h
+        draw.rounded_rectangle([x0 + 4, y0 + 5, x1 + 4, y1 + 5], radius=18, fill=(0, 0, 0, 110))
+        draw.rounded_rectangle(
+            [x0, y0, x1, y1],
+            radius=18,
+            fill=(15, 22, 36, 228),
+            outline=gold_fill,
+            width=2,
+        )
+        tx = x0 + 20
+        max_px = box_w - 36
+        if s_lbl:
+            cur_lsz = lbl_sz
+            while measure_mixed_text(draw, s_lbl, cur_lsz) > max_px and cur_lsz > 11:
+                cur_lsz -= 2
+            draw_mixed_text(draw, (tx, y0 + int(box_h * 0.16)), s_lbl, size=cur_lsz, fill=gold_fill)
+        if s_val:
+            cur_vsz = val_sz
+            while measure_mixed_text(draw, s_val, cur_vsz) > max_px and cur_vsz > 13:
+                cur_vsz -= 2
+            draw_mixed_text(draw, (tx, y0 + int(box_h * 0.46)), s_val, size=cur_vsz, fill=(255, 255, 255, 255))
+        right_y_bottom = y1 + int(height * 0.014)
+
+    # 3. Optional Status / Callout Badge (e.g. FAIL: BIT SNAPPED! / UNLOCKED: DTH HAMMER)
+    c_txt = _clean_pill_text(callout_badge or "", 32)
+    if c_txt:
+        cst = str(callout_status or "info").strip().lower()
+        if cst in ("fail", "failed", "error"):
+            c_bg = (153, 27, 27, 236)
+            c_bd = (248, 113, 113, 255)
+            c_fg = (255, 255, 255, 255)
+        elif cst in ("unlock", "done", "pass", "ok"):
+            c_bg = (6, 95, 70, 236)
+            c_bd = (52, 211, 153, 255)
+            c_fg = (236, 253, 245, 255)
+        else:
+            c_bg = (24, 30, 48, 232)
+            c_bd = gold_fill
+            c_fg = (254, 249, 195, 255)
+
+        c_sz = int(height * (0.020 if not is_vertical else 0.0155))
+        max_cw = int(width * (0.30 if not is_vertical else 0.44))
+        while measure_mixed_text(draw, c_txt, c_sz) > (max_cw - 32) and c_sz > 12:
+            c_sz -= 2
+        cw = min(max_cw, measure_mixed_text(draw, c_txt, c_sz) + 34)
+        ch = int(height * (0.046 if not is_vertical else 0.036))
+        cx1 = width - pad_x
+        cx0 = cx1 - cw
+        cy0 = right_y_bottom
+        cy1 = cy0 + ch
+        draw.rounded_rectangle([cx0 + 3, cy0 + 4, cx1 + 3, cy1 + 4], radius=14, fill=(0, 0, 0, 100))
+        draw.rounded_rectangle([cx0, cy0, cx1, cy1], radius=14, fill=c_bg, outline=c_bd, width=2)
+        draw_mixed_text(draw, (cx0 + 17, cy0 + max(4, (ch - int(c_sz * 1.05)) // 2)), c_txt, size=c_sz, fill=c_fg)
+
+    # 4. Subtle Channel Watermark
+    if channel_name:
+        wm_sz = int(height * (0.017 if not is_vertical else 0.014))
+        wm_text = sanitize_drawable_text(f"@{channel_name.replace(' ', '')}")
+        wm_w = measure_mixed_text(draw, wm_text, wm_sz)
+        wm_x = width - pad_x - wm_w
+        wm_y = height - int(height * (0.042 if not is_vertical else 0.038))
+        draw_mixed_text(draw, (wm_x + 2, wm_y + 2), wm_text, size=wm_sz, fill=(0, 0, 0, 115))
+        draw_mixed_text(draw, (wm_x, wm_y), wm_text, size=wm_sz, fill=(255, 255, 255, 135))
+
+    canvas.save(out_path, "PNG")
+    return out_path
+
+
 def render_comic_fallback_card(
     out_path: Path,
     *,

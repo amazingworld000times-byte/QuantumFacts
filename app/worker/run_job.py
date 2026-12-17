@@ -17,6 +17,7 @@ from app.config import BASE_DIR, TMP_JOBS_DIR
 from app.genres import get_genre
 from app.worker.cleanup import delete_job_workspace
 from app.worker.graphics import (
+    render_build_checklist_overlay_png,
     render_comic_fallback_card,
     render_pov_card_overlay_png,
     render_youtube_thumbnail,
@@ -66,11 +67,14 @@ from app.worker.lightning_gpu import (
     is_lightning_gpu_configured,
 )
 from app.worker.visual_engine import (
+    DEFAULT_WAN_VIDEO_SPACE,
     QuotaTracker,
     _get_modal_lock,
+    _get_zerogpu_lock,
     acquire_realistic_scene_image,
     acquire_realistic_visual_shot,
     maybe_animate_modal_clip,
+    maybe_animate_realistic_clip,
 )
 from app.worker.youtube_uploader import load_youtube_credentials, upload_video_to_youtube
 
@@ -246,10 +250,35 @@ def _render_single_scene_clip_sync(
     beat_kind = str(motion_beat.get("kind") or "")
     skip_mg = bool(sc.get("skip_motion_beat") or not motion_beat)
 
-    # Pure Cinema Mode (Comedy Skits, Christmas Stories, Mystery Drama, 100% AI-Animated Shorts):
-    # Keep talking faces 100% clean & unobstructed — ZERO floating finance/metric cards over cinema portraits!
+    # Studio V13: Signature 'Zero-to-Build / What's Inside' 3D Cutaway Gamified Build Checklist HUD!
+    build_checklist = sc.get("build_checklist") if isinstance(sc.get("build_checklist"), list) else []
+    has_build_hud = len(build_checklist) > 0
     ov1_png: Path | None = None
-    if not skip_mg:
+    if has_build_hud:
+        ov1_png = render_build_checklist_overlay_png(
+            work_dir / f"{prefix}_hud_{idx:02d}.png",
+            width=width,
+            height=height,
+            build_checklist=build_checklist,
+            spec_label=sc.get("spec_label") or sc.get("metric_label", ""),
+            spec_value=sc.get("spec_value") or sc.get("metric_value", ""),
+            callout_badge=sc.get("callout_badge", ""),
+            callout_status=sc.get("callout_status", "info"),
+            channel_name=channel_name,
+            accent_color=accent_color,
+        )
+        ok_ov, tofu_ov = detect_tofu_boxes_in_png(ov1_png)
+        if not ok_ov:
+            logger.warning("Pre-render QA detected %s in %s — falling back to clean checklist HUD.", tofu_ov, ov1_png.name)
+            ov1_png = render_build_checklist_overlay_png(
+                work_dir / f"{prefix}_hud_{idx:02d}.png",
+                width=width,
+                height=height,
+                build_checklist=build_checklist,
+                channel_name=channel_name,
+                accent_color=accent_color,
+            )
+    elif not skip_mg:
         ov1_png = render_pov_card_overlay_png(
             work_dir / f"{prefix}_ov1_{idx:02d}.png",
             width=width,
@@ -325,24 +354,24 @@ def _render_single_scene_clip_sync(
     vid1_covers_scene = bool(is_vid_1 and (vid1_dur >= total_scene_dur - 1.15))
     prefer_full_video = bool(is_vid_1 and (vid1_covers_scene or not has_shot_2))
     if skip_mg or is_lipsynced_1:
-        # Pure Cinema Shot/Reverse-Shot mode (Tamil Court Comedy, Everyday/Family Comedy, Christmas Stories, Mystery Drama, 100% Animated Short!)
+        # Pure Cinema / 3D Cutaway Shot-to-Macro Mode (keep persistent Build Checklist HUD across all beats when present!)
+        sub_ov = ov1_png if has_build_hud else None
         if has_shot_3 and asset_2 and asset_3 and not prefer_full_video:
             d1 = round(min(vid1_dur, total_scene_dur * 0.42) + BEAT_XFADE_SEC, 3) if (is_vid_1 and vid1_dur >= 2.2) else round(total_scene_dur * 0.37 + BEAT_XFADE_SEC + 0.05, 3)
             rem = max(2.2, total_scene_dur - max(1.0, d1 - BEAT_XFADE_SEC))
             d2 = round(rem * 0.52 + BEAT_XFADE_SEC + 0.05, 3)
             d3 = round(rem * 0.50 + 0.12, 3)
             b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 3, ov1_png, preserve_ls=is_lipsynced_1)
-            b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 3 + 1, None)
-            b3 = _render_visual_slot(asset_3, is_vid_3, work_dir / f"{prefix}_s{idx:02d}_b3.mp4", d3, idx * 3 + 2, None)
+            b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 3 + 1, sub_ov)
+            b3 = _render_visual_slot(asset_3, is_vid_3, work_dir / f"{prefix}_s{idx:02d}_b3.mp4", d3, idx * 3 + 2, sub_ov)
             beat_videos.extend([(b1, d1), (b2, d2), (b3, d3)])
         elif has_shot_2 and asset_2 and not prefer_full_video:
             d1 = round(min(vid1_dur, total_scene_dur * 0.62) + BEAT_XFADE_SEC, 3) if (is_vid_1 and vid1_dur >= 2.2) else round(total_scene_dur * 0.56 + BEAT_XFADE_SEC + 0.06, 3)
             d2 = round(max(1.8, total_scene_dur - max(1.0, d1 - BEAT_XFADE_SEC)) + 0.12, 3)
             b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png, preserve_ls=is_lipsynced_1)
-            b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 2 + 1, None)
+            b2 = _render_visual_slot(asset_2, is_vid_2, work_dir / f"{prefix}_s{idx:02d}_b2.mp4", d2, idx * 2 + 1, sub_ov)
             beat_videos.extend([(b1, d1), (b2, d2)])
         else:
-            # Keep 100% continuous real moving LongCat-Avatar-1.6 talking video across the entire Short dialogue line!
             d1 = round(total_scene_dur + 0.12, 3)
             b1 = _render_visual_slot(asset_1, is_vid_1, work_dir / f"{prefix}_s{idx:02d}_b1.mp4", d1, idx * 2, ov1_png, preserve_ls=is_lipsynced_1)
             beat_videos.append((b1, d1))
@@ -1028,6 +1057,42 @@ async def _render_comic_sequence_with_qa(
                     f"Lightning L40S backup GPU generated & animated {lg_count} live-action clip(s) "
                     f"({ls_added} with unified LongCat-Avatar-1.6 Tamil lip-sync) cleanly!"
                 )
+
+        # Priority 3 (Automatic $0.00 Backup when Kaggle weekly GPU quota is spent & Lightning is $0):
+        # Free Hugging Face ZeroGPU Wan 2.2 animates hero 3D cutaway / cinema scenes cleanly!
+        still_need_anim = [it for it in active_items if not it.get("is_vid_1") and it.get("img_1") and Path(it["img_1"]).exists()]
+        if still_need_anim and ai_video_budget[0] > 0 and not tracker.zerogpu_exhausted and os.getenv("HF_TOKEN", "").strip():
+            hf_cap = min(5, int(ai_video_budget[0]), len(still_need_anim))
+            hf_timeout = min(160, max(125, int(config.get("hf_space_timeout_sec", 145))))
+            hf_done = 0
+            async with _get_zerogpu_lock():
+                for it in still_need_anim[:hf_cap]:
+                    if tracker.zerogpu_exhausted or ai_video_budget[0] <= 0:
+                        break
+                    idx = int(it["idx"])
+                    sc = it["sc"]
+                    p1 = str(sc.get("visual_prompt_1") or sc.get("visual_prompt") or story.title)
+                    vid_out = work_dir / f"shot_{prefix}_{idx:02d}_hf_wan.mp4"
+                    anim_p = await asyncio.to_thread(
+                        maybe_animate_realistic_clip,
+                        image_path=Path(it["img_1"]),
+                        prompt=p1,
+                        out_mp4=vid_out,
+                        space_id=config.get("hf_video_space", DEFAULT_WAN_VIDEO_SPACE),
+                        tracker=tracker,
+                        timeout_sec=hf_timeout,
+                        orientation=orientation,
+                        talking_scene=(genre_kind in ("comedy_skit", "story_drama")),
+                    )
+                    if anim_p and anim_p.exists():
+                        it["asset_1"] = anim_p
+                        it["is_vid_1"] = True
+                        ai_video_budget[0] = max(0, ai_video_budget[0] - 1)
+                        hf_done += 1
+                        if animated_videos_out is not None:
+                            animated_videos_out.append((anim_p, Path(it["img_1"])))
+            if hf_done > 0:
+                note(f"Hugging Face ZeroGPU (Wan 2.2 backup) animated {hf_done} real motion clip(s) at $0.00!")
 
     # Safety backfill ONLY for any scene that still lacks an asset (e.g. if Lightning L4 failed on a scene)
     for item in active_items:

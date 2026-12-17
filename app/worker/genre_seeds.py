@@ -1,381 +1,291 @@
 from __future__ import annotations
 
 # =============================================================================
-# Curated Multi-Genre Seed Banks (Tamil Court Comedy, Everyday/Family Comedy,
-# Christmas Stories, Christmas Info/History, Mystery, History & AI/Tech)
+# QuantumFacts Studio V13 — Curated Multi-Genre Seed Banks
+# (Zero-to-Build 3D Machines, What's Inside Home Things, How Things Are Made,
+#  Inside Human Body & Science, Mystery, History & AI/Tech)
 # =============================================================================
 
 GENRE_STORY_SEEDS: dict[str, list[dict[str, str]]] = {
-    "tamil_court_comedy": [
+    "how_machines_build_3d": [
         {
-            "slug": "court_stolen_chain_same_pawnshop",
-            "title": "Unexpected Theerppu: Thief Pawns Stolen Gold at the SAME Pawnshop! (Tamil Court Comedy)",
+            "slug": "build3d_1000ft_borewell_drilling_truck",
+            "title": "Periya Drilling Machine Vachu 1,000 Adi Bore Poda Mudiyuma? Zero-la Irundhu Bore Vandi Build! (3D Tamil)",
             "summary": (
-                "Constable Velu brings accused Mani to Judge Sundaram's courtroom: Mani stole a gold chain from a pawnshop "
-                "and tried to pawn it back at the exact same counter! Mani insists 'Returning an item to the same shop isn't theft, "
-                "it's express return delivery!' while Lawyer Meena exposes the pawnshop owner's shady fake bills (420 vs 916 hallmark). "
-                "Judge delivers a jaw-dropping siledai verdict promising both 'free gold-rate hike and lifetime chains' — meaning 10 years in handcuffs!"
+                "Can you drill a 1,000-foot borewell with a giant household drill? Let's build a real South Indian Borewell Truck from ZERO! "
+                "Step 1: Ordinary drill bends -> add threaded Steel Drill Pipes! Step 2: Loose sandy clay collapses -> add Rotary Tricone Bit & blue Casing Pipe! "
+                "Step 3: Hard granite bedrock snaps normal bits -> add high-pressure DTH Pneumatic Hammer + Diesel Air Compressor + Tungsten Carbide buttons that shatter solid rock and blast dust up to the surface!"
             ),
         },
         {
-            "slug": "court_mango_tree_border_wifi",
-            "title": "Unexpected Theerppu: Neighbour's Mango Branch & Free Wi-Fi War! (Tamil Court Comedy)",
+            "slug": "build3d_concrete_mixer_lorry_spiral",
+            "title": "Concrete Mixer Lorry Yen Eppavum Suthikkitte Irukku? Zero-la Irundhu Mixer Truck Build! (3D Tamil)",
             "summary": (
-                "Two stubborn neighbours drag each other to Judge Sundaram: Neighbour A's mango tree drops mangoes into Neighbour B's yard, "
-                "while Neighbour B's Wi-Fi signal crosses into Neighbour A's house! Lawyer Meena argues 'airspace tax' and Constable Velu "
-                "accidentally admits he also uses the Wi-Fi on patrol. Judge's hilarious twist verdict swaps their bills and turns their own logic against both!"
+                "Why does a cement mixer truck never stop spinning on the road — and how does heavy concrete climb UP and come out when unloading? "
+                "Build a Concrete Mixer Truck from zero: Test 1: Plain tank hardens into solid rock -> add Hydraulic Rotating Drum! "
+                "Test 2: Concrete won't come out -> add internal Archimedes Spiral Fin blades (spin clockwise to mix deep inside, spin anti-clockwise to push concrete straight up and out the chute) + onboard Water Tank!"
             ),
         },
         {
-            "slug": "court_3am_rooster_alarm_case",
-            "title": "Unexpected Theerppu: 3 AM Rooster Crowing Noise Pollution Case! (Tamil Court Comedy)",
+            "slug": "build3d_2_lakh_ton_iron_ship_float",
+            "title": "2 Lakh Ton Iron Ship Epdi Thanniyila Midhakkudhu? Zero-la Irundhu Cargo Ship Build! (3D Tamil)",
             "summary": (
-                "An IT night-shift employee sues his neighbour's rooster for crowing at 3 AM before sunrise. The rooster owner proudly argues "
-                "in court that his rooster follows 'US Eastern Time Zone' just like IT companies! Judge Sundaram grills both with razor-sharp Tamil wordplay "
-                "and delivers a twist verdict involving a silent alarm clock and surprise community service."
+                "Drop a tiny iron nail in water and it sinks instantly — so how does a 2,00,000-ton steel mega container ship float across ocean storms? "
+                "Build it from ZERO: Solid steel block sinks (X) -> hollow out a wide Air-Filled Hull (Archimedes Buoyancy ✓) -> single hull floods on one leak (X) -> add Watertight Bulkhead compartments (✓) -> empty ship flips in waves (X) -> add Ballast Water Tanks & Bulbous Bow + Giant 2-Stroke Marine Engine!"
             ),
         },
         {
-            "slug": "court_tailor_pant_became_shorts",
-            "title": "Unexpected Theerppu: Tailor Stitched Wedding Pants into Shorts! (Tamil Court Comedy)",
+            "slug": "build3d_small_motor_to_city_power_plant",
+            "title": "Oru Chinna Motor-la LED Eriyudhu! Oru Oorukke Current? Zero-la Irundhu Power Plant Build! (3D Tamil)",
             "summary": (
-                "A groom sues Master Tailor Mani because his costly wedding trousers came back knee-length! Mani defends himself with absurd "
-                "logic: 'Summer heat in Chennai is 44 degrees, I upgraded it to AC-ventilation fashion for free!' Lawyer Meena cross-examines the measuring tape. "
-                "Judge Sundaram delivers a twist verdict that leaves the entire courtroom roaring with laughter."
+                "Spin a tiny ₹20 toy DC motor by hand and one LED glows — can we scale that exact physics to light up an entire Tamil Nadu town? "
+                "Build a Power Plant from ZERO: Hand crank tires out (X) -> add High-Pressure Steam Boiler (✓) -> add Multi-Stage Steam Turbine blades (✓) -> add Giant Copper Electromagnet Generator spinning at 3,000 RPM (✓) -> add Cooling Tower condenser & Step-Up Transformer (400,000V) to send power across 500 km!"
             ),
         },
         {
-            "slug": "court_biryani_missing_leg_piece",
-            "title": "Unexpected Theerppu: Missing Chicken Leg Piece in Online Biryani Order! (Tamil Court Comedy)",
+            "slug": "build3d_50_floor_tower_crane_self_climb",
+            "title": "50-Floor Tower Crane Epdi Thaanaye Mela Erudhu? Zero-la Irundhu Skyscraper Crane Build! (3D Tamil)",
             "summary": (
-                "Customer drags a restaurant owner and delivery boy to court over a 'Special Chicken Biryani' that had only 2 boiled eggs and rice. "
-                "The delivery boy argues the bike jumped a speed-breaker so hard the chicken flew away, while the hotel owner calls it 'Diet Invisible Chicken'! "
-                "Judge Sundaram hands down an unforgettable surprise food-test verdict."
+                "Who builds the giant 50-story crane standing taller than the skyscraper itself — and why doesn't it topple when lifting 15-ton steel beams? "
+                "Build a Tower Crane from ZERO: Tall pole falls over (X) -> bolt deep Concrete Base Foundation (✓) -> heavy load tips jib forward (X) -> add Rear Concrete Counterweights (✓) -> add Slewing Ring 360° Gear + Trolley Hoist (✓) -> unlock the secret Hydraulic Climbing Cage that jacks the crane up one floor at a time!"
             ),
         },
         {
-            "slug": "court_barber_too_short_haircut",
-            "title": "Unexpected Theerppu: 'Just Trim 1 Inch' Became Full Bald Head! (Tamil Court Comedy)",
+            "slug": "build3d_vande_bharat_train_curves_brakes",
+            "title": "160 km/h Train Track-la Vuzhama Epdi Thirumbudhu & Brake Podudhu? 3D Cutaway Build! (Tamil)",
             "summary": (
-                "A groom-to-be sues his neighbourhood barber after asking for a light trim before his engagement and walking out looking like a shiny coconut. "
-                "Barber argues in Judge Sundaram's court: 'Your honour, his photo will glow with natural sunlight reflection—no ring light needed!' "
-                "Judge delivers a hilarious mirror-justice twist verdict."
+                "A train has ZERO steering wheel and smooth iron wheels on smooth iron rails — how does a 1,000-ton Vande Bharat train take sharp curves at 160 km/h without derailing? "
+                "Slice open the train in 3D: Flat wheels grind off track (X) -> unlock Conical Tapered Wheel Geometry (✓) -> add Bogie Suspension & Air Springs (✓) -> add Distributed Under-Floor Traction Motors (✓) -> add Regenerative Braking that turns stopping motion back into electricity!"
             ),
         },
         {
-            "slug": "court_smart_tv_witness_alibi",
-            "title": "Unexpected Theerppu: Smart Speaker Accidentally Becomes Star Witness! (Tamil Court Comedy)",
+            "slug": "build3d_submarine_1000ft_ocean_pressure",
+            "title": "1,000 Feet Deep Sea-la Submarine Epdi Crush Aagama Pogudhu? Zero-la Irundhu Build! (3D Tamil)",
             "summary": (
-                "Accused Mani claims he was innocently sleeping at 11 PM when his neighbour's scooter disappeared — until Constable Velu plays "
-                "his own phone voice-assistant history in court asking 'Hey assistant, how to start scooter without key?' "
-                "Mani tries to claim it was for a 'science project.' Judge Sundaram delivers a priceless tech-pun verdict!"
+                "At 1,000 feet underwater, ocean pressure crushes a normal steel bus like a soda can — how do humans live comfortably inside a submarine for months? "
+                "Build a Submarine from ZERO: Box hull collapses (X) -> cylindrical Titanium Pressure Hull (✓) -> can't sink or rise (X) -> add Ballast Tanks + High-Pressure Air Blowers (✓) -> pitch black underwater (X) -> add Active Sonar + Oxygen Electrolyzer & CO2 Scrubber!"
             ),
         },
         {
-            "slug": "court_astrologer_wrong_lottery_case",
-            "title": "Unexpected Theerppu: Customer Sues Astrologer for 'Guaranteed Crorepati' Prediction! (Tamil Court Comedy)",
+            "slug": "build3d_jet_engine_inside_cutaway",
+            "title": "Jet Engine 35,000 Feet Height-la Plane-a Epdi 900 km/h-la Thalludhu? 3D Cutaway Build! (Tamil)",
             "summary": (
-                "A man sues a local astrologer who promised he would touch ₹10 Lakh within 7 days — he got robbed of ₹10,000 instead! "
-                "The astrologer argues with smooth siledai: 'I said money will move fast in your horoscope, I never specified incoming or outgoing!' "
-                "Judge Sundaram tests the astrologer's future-sight on his own fine in a side-splitting finale."
+                "Look inside a commercial Turbofan Jet Engine running at 1,500°C — hotter than the melting point of its own metal blades! "
+                "Zero-to-Build 4-stage cutaway: Stage 1 Giant Titanium Intake Fan (✓) -> Stage 2 Multi-Stage Compressor squeezing air 40x (✓) -> Stage 3 Ring Combustion Chamber (✓) -> Stage 4 High-Pressure Turbine with microscopic air-cooling holes so blades never melt + Exhaust Nozzle thrust!"
             ),
         },
         {
-            "slug": "court_unlimited_sambar_hotel_fight",
-            "title": "Unexpected Theerppu: 'Unlimited Sambar' Restaurant Bucket Dispute! (Tamil Court Comedy)",
+            "slug": "build3d_metro_tunnel_boring_machine",
+            "title": "Chennai Metro Tunnel Boring Machine (TBM) Boomikku Adiyila Epdi Tunnel Thondudhu? 3D Build! (Tamil)",
             "summary": (
-                "A customer bought ONE ₹20 idli at an 'Unlimited Sambar' mess and then brought a 5-litre steel tiffin carrier to take sambar home! "
-                "Hotel owner sues him; customer quotes the signboard wording word-for-word in Judge Sundaram's court. "
-                "Judge's twist verdict turns 'unlimited' into the funniest courtroom twist ever."
+                "How do engineers dig a massive 6-meter railway tunnel right underneath busy Chennai roads and buildings without collapsing a single house above? "
+                "Build a giant underground Tunnel Boring Machine from ZERO: Rotating Cutterhead with roller discs (✓) -> Earth Pressure Balance chamber (✓) -> Screw Conveyor removing soil (✓) -> Hydraulic Thrust Jacks + Robotic Ring Erector locking precast concrete tunnel segments behind it!"
             ),
         },
         {
-            "slug": "court_helmet_for_wig_traffic_case",
-            "title": "Unexpected Theerppu: Rider Argues His Thick Wig Counts as a Helmet! (Tamil Court Comedy)",
+            "slug": "build3d_hydraulic_press_pascals_law",
+            "title": "500-Ton Hydraulic Press Epdi Solid Steel-aiyum Paper Madiri Nasukkudhu? 3D Cutaway! (Tamil)",
             "summary": (
-                "Constable Velu fines a scooter rider for not wearing a helmet. The rider insists in court that his imported ₹15,000 thick curly wig "
-                "has 'double-cushion shock absorption'! Lawyer Meena and Judge Sundaram run a hilarious verbal coconut-drop test and deliver a classic twist verdict."
+                "How can a small electric motor push down with the weight of 100 elephants using nothing but oil inside two connected cylinders? "
+                "Zero-to-Build Pascal's Law in 3D: Air compresses and fails (X) -> fill with Incompressible Hydraulic Oil (✓) -> small narrow input piston pushing wide giant master piston multiplies force 50x (✓) -> high-pressure Check Valves & Relief Safety Valve!"
             ),
         },
     ],
-    "tamil_everyday_comedy": [
+    "whats_inside_home_3d": [
         {
-            "slug": "everyday_doctor_google_patient",
-            "title": "Doctor vs Google-Search Patient — Hilarious Tamil Clinic Comedy!",
+            "slug": "home3d_fridge_ac_cooling_cycle",
+            "title": "Fridge & AC Ulla Enna Irukku? Hot Room-a 10 Mins-la Epdi Chill Aakkudhu? 3D Cutaway! (Tamil)",
             "summary": (
-                "Patient Senthil walks into Dr. Murugan's clinic with a mild sneeze but brings a 12-page Google printout diagnosing himself with 4 rare diseases! "
-                "Every question Dr. Murugan asks gets answered with bizarre siledai puns until the Doctor writes the funniest 'Wi-Fi-free' prescription ever."
+                "Neither a fridge nor an AC actually 'creates cold' — they steal heat from inside your room and throw it outside! "
+                "Slice open an AC & Refrigerator in 3D: Component 1 Compressor squeezes refrigerant gas hot (✓) -> Component 2 Outdoor Condenser Coils dump heat into outside air turning gas to liquid (✓) -> Component 3 Tiny Expansion Valve drops pressure instantly to freezing cold (✓) -> Component 4 Indoor Evaporator Coils absorb your room's heat!"
             ),
         },
         {
-            "slug": "everyday_it_boss_leave_excuse",
-            "title": "IT Manager vs Employee's 1000-IQ Leave Excuse — Tamil Office Comedy!",
+            "slug": "home3d_lpg_gas_cylinder_safety_valve",
+            "title": "LPG Gas Cylinder Ulla Liquid-aa Gas-aa? Vedikkama Regulator Valve Epdi Save Pannudhu? 3D! (Tamil)",
             "summary": (
-                "Employee Senthil asks strict IT Manager Murugan Sir for Monday leave using a chain of hilarious excuses (grandmother's Wi-Fi wedding, "
-                "pet fish's fever, Mars retrograde). Colleague Divya watches in disbelief as the Boss springs an unexpected work-from-home counter-twist!"
+                "Shake a red Indian kitchen LPG cylinder and you hear liquid sloshing — yet invisible gas burns cleanly on your stove! How does it never catch fire BACK into the tank? "
+                "3D Cutaway inside the cylinder: High-pressure Liquefied Propane-Butane (✓) -> Spring-Loaded Pin Valve (✓) -> Pressure Regulator Diaphragm stepping 7 bar down to gentle flame pressure (✓) -> Why zero oxygen inside the tank stops flame flashback!"
             ),
         },
         {
-            "slug": "everyday_school_exam_viva_comedy",
-            "title": "Strict Teacher vs Backbench Student Oral Exam — Tamil School Comedy!",
+            "slug": "home3d_pressure_cooker_whistle_physics",
+            "title": "Pressure Cooker Whistle Epdi 5 Mins-la Rice & Dal Cook Pannudhu? 3D Cutaway Science! (Tamil)",
             "summary": (
-                "During an oral science & history viva, clever student Senthil answers every tough question from Murugan Sir with outrageously literal "
-                "Tamil wordplay ('Where was the declaration signed?' -> 'At the bottom of the page, Sir!'). Ends with a brilliant unexpected comeback."
+                "Open pot boils water at 100°C and takes 40 minutes for dal — why does a closed pressure cooker finish in 8 minutes? "
+                "Slice open a South Indian pressure cooker in 3D: Rubber Gasket traps steam (✓) -> Pressure climbs to 2x atmosphere pushing water's boiling point up to 121°C (✓) -> Weighted Whistle Valve vents exact excess steam (✓) -> Fusible Safety Plug melts if the vent ever clogs!"
             ),
         },
         {
-            "slug": "everyday_mobile_repair_shop_comedy",
-            "title": "Phone Fell in Sambar Bowl — Tamil Mobile Repair Shop Comedy!",
+            "slug": "home3d_washing_machine_1200rpm_spin",
+            "title": "Automatic Washing Machine Ulla Enna Nadakkudhu? 1200 RPM Spin-la Yen Thookki Podala? 3D! (Tamil)",
             "summary": (
-                "Customer brings a phone soaked in hot hotel sambar to Murugan's mobile repair shop and complains 'Ever since yesterday, my phone only recommends food videos!' "
-                "Technician and customer trade rapid-fire Tamil tech puns leading to a laugh-out-loud repair bill twist."
+                "Ever wondered how a front-load washing machine spins soaking wet clothes at 1,200 RPM without shaking across the house? "
+                "3D Cutaway teardown: Solenoid Water Inlet Valve (✓) -> Perforated Stainless Drum + Lifting Paddles (✓) -> Heavy Concrete Counterweights & Shock Absorbers cancelling vibration (✓) -> Direct-Drive Brushless Motor + Drain Pump & Lint Filter!"
             ),
         },
         {
-            "slug": "everyday_gym_trainer_day_one",
-            "title": "Day 1 Gym Joining vs Biryani Lover — Tamil Gym Comedy!",
+            "slug": "home3d_induction_stove_magnetic_heat",
+            "title": "Induction Stove Pan-a Mattum Heat Panni Kaiya Yen Sudaama Irukku? 3D Cutaway! (Tamil)",
             "summary": (
-                "Senthil joins a gym on Monday morning declaring he wants a 6-pack before his cousin's wedding on Sunday! "
-                "Strict Trainer Murugan tries explaining calories while Senthil counts 'lifting mutton biryani spoon' as bicep curls — culminating in a hilarious membership twist."
+                "Boil water in 60 seconds on an induction cooktop, lift the vessel, and touch the glass right beside it — barely warm! What hidden magic sits beneath that black glass? "
+                "Slice open an Induction Stove in 3D: High-frequency Copper Spiral Coil (✓) -> Alternating Magnetic Field passes cleanly through glass and human hands (✓) -> Eddy Currents heat ONLY iron/steel vessel bottoms directly from inside the metal!"
             ),
         },
         {
-            "slug": "everyday_bank_counter_lunch_time",
-            "title": "'Come After Lunch' Bank Counter Loop — Tamil Everyday Comedy!",
+            "slug": "home3d_ro_water_purifier_7_stages",
+            "title": "RO Water Purifier Ulla Salt Bore Water Epdi 7 Stage-la Sweet Water Aagudhu? 3D Cutaway! (Tamil)",
             "summary": (
-                "Senthil visits a bank at 11:30 AM to update his passbook and gets bounced between Counter 1, Counter 4, and 'Server Down / Lunch Time' "
-                "with absurdly polite Tamil bureaucratic humour, until Divya reveals a twist that makes the manager himself sprint!"
+                "Hard 1,200 TDS borewell water goes into one tube — crystal-clear 80 TDS sweet drinking water comes out! What happens inside those white cylinders? "
+                "3D Cutaway journey: Stage 1 Sediment Filter traps mud (✓) -> Stage 2 Activated Carbon removes chlorine smell (✓) -> Stage 3 High-Pressure Booster Pump (✓) -> Stage 4 0.0001-Micron RO Semi-Permeable Membrane blocking dissolved salts -> Stage 5 UV Lamp & TDS Mineral Controller!"
             ),
         },
         {
-            "slug": "everyday_driving_school_instructor",
-            "title": "First-Time Car Learner vs Panicking Driving Instructor — Tamil Comedy!",
+            "slug": "home3d_smartphone_touchscreen_inside",
+            "title": "Smartphone Glass Touch Panna Viral Enga Irukku-nu Epdi Theriyudhu? Inside Phone 3D! (Tamil)",
             "summary": (
-                "Learner Senthil confuses the horn, wiper, and brake on a busy Tamil Nadu street while Master Murugan prays with both hands on the dashboard! "
-                "Senthil's calm literal answers to every driving instruction build up to an unforgettable parking-test punchline."
+                "Tap your phone screen with a plastic pen and nothing happens — tap with your finger and it reacts in 4 milliseconds! Why? "
+                "3D micro-cutaway of a modern smartphone: Invisible Indium Tin Oxide (ITO) Diamond Grid capacitor layer (✓) -> Your human body steals a tiny micro-charge changing the electric field at exact X-Y coordinates (✓) -> Beneath the glass: Vapor Chamber cooling, 5nm SoC chip, Periscope Camera lenses & Haptic Motor!"
             ),
         },
         {
-            "slug": "everyday_restaurant_fancy_menu",
-            "title": "5-Star Fancy Menu vs Local Tamil Uncle — Hotel Comedy!",
+            "slug": "home3d_home_inverter_ups_1ms_switch",
+            "title": "Current Pona 1 Millisecond-la Inverter Fan & Wi-Fi Off Aagama Epdi Switch Aagudhu? 3D! (Tamil)",
             "summary": (
-                "Murugan Sir takes his family to a posh café where plain dosa is named 'Artisanal Fermented Rice Crepe ₹499' and water is 'Himalayan Mist ₹180.' "
-                "Waiter Senthil's poetic explanations clash with Murugan's blunt Tamil logic in a hilarious bill-splitting twist."
-            ),
-        },
-    ],
-    "tamil_family_comedy": [
-        {
-            "slug": "family_tv_remote_cricket_vs_serial",
-            "title": "8 PM Battle: IPL Final vs Mega Serial Climax — Tamil Family Comedy!",
-            "summary": (
-                "At 8:00 PM sharp, Appa Rajendran and Son Praveen need the TV for the last over of India's match, while Amma Lakshmi refuses to miss her serial's "
-                "200th dramatic zoom-in twist! The whole house launches secret negotiations over the remote until a hilarious power-cut twist unites everyone."
-            ),
-        },
-        {
-            "slug": "family_tea_shop_expert_uncles",
-            "title": "Morning Tea Kadai World-Expert Uncles — Tamil Tea-Shop Comedy!",
-            "summary": (
-                "At 7 AM at Annachi's tea shop, two uncles solve cricket selection, NASA rocket launches, and world economics over two ₹12 teas — "
-                "while forgetting their own wives' grocery list! Pure gold colloquial Tamil tea-bench banter with a sharp twist ending."
-            ),
-        },
-        {
-            "slug": "family_son_salary_vs_neighbours_son",
-            "title": "Appa's 'Sharma/Neighbour Son' Comparison Backfires — Tamil Family Comedy!",
-            "summary": (
-                "Appa Rajendran keeps praising the neighbour's son for waking up at 5 AM and buying a car, until Praveen flips the exact same comparison logic "
-                "onto the neighbour's father's morning habits! Amma Lakshmi acts as hilarious referee in a classic middle-class Tamil living room clash."
-            ),
-        },
-        {
-            "slug": "family_relatives_surprise_visit_clean",
-            "title": "10-Minute Warning: Strict Aunt Visiting Home! — Tamil Family Comedy!",
-            "summary": (
-                "Amma gets a call that ultra-neat Aunt is arriving in 10 minutes while the living room looks like a cyclone hit! "
-                "Appa and Praveen execute an Olympic-level stuffing-everything-under-the-sofa operation — until the sofa betrays them at the worst moment."
-            ),
-        },
-        {
-            "slug": "family_wedding_gold_gift_notebook",
-            "title": "Appa's Secret 1998 Moi-Panam Wedding Notebook — Tamil Family Comedy!",
-            "summary": (
-                "Before attending a cousin's wedding, Appa Rajendran opens his legendary 25-year-old ledger calculating exact moi-panam inflation down to ₹1! "
-                "Amma and Praveen hilariously debate modern UPI vs crisp ₹501 envelope etiquette with a heartwarming funny punchline."
-            ),
-        },
-        {
-            "slug": "family_online_sale_delivery_boxes",
-            "title": "Midnight Festival Sale vs Appa's Budget Audit — Tamil Family Comedy!",
-            "summary": (
-                "Seven mysterious delivery boxes arrive on Sunday morning while Appa Rajendran demands an official courtroom-style family audit! "
-                "Amma and Praveen use classic '70% discount means we actually SAVED money' math — until Appa's own secret order arrives last!"
+                "The moment EB power cuts in Tamil Nadu, your home inverter keeps the Wi-Fi router and fan spinning without even blinking! What happens inside that box? "
+                "3D Cutaway: 12V Tubular/Lithium DC Battery (✓) -> Ultra-Fast MOSFET H-Bridge switching DC into Pure Sine Wave 230V AC 50 times per second (✓) -> Step-Up Toroidal Transformer & Auto-Sensing Relay!"
             ),
         },
     ],
-    "christmas_stories": [
+    "how_things_made_3d": [
         {
-            "slug": "xmas_story_midnight_bakery_miracle",
-            "title": "December 24 Midnight Bakery — The Unforgettable Tamil Christmas Miracle Story",
+            "slug": "made3d_500_rupee_note_zero_to_finish",
+            "title": "₹500 Note Zero-la Irundhu Epdi Uruvaagudhu? Fake Note-a 5 Seconds-la Kandupidikkalaam! (3D Tamil)",
             "summary": (
-                "On a rainy December 24 night in Chennai, elderly baker Joseph has only one unsold plum cake left and barely enough rent money. "
-                "When a shivering young boy Samuel peeks through the glass wanting a small piece for his sick mother, Joseph gifts him the entire cake and warm bread. "
-                "What happens the next Christmas morning brings tears of joy and proves kindness always returns multiplied."
+                "Your ₹500 Indian currency note is NOT made of wood paper — that's why it survives accidental washing machine spins! "
+                "Step-by-step 3D factory build: 100% Cotton Pulp slurry (✓) -> Embedded Color-Shifting Security Thread & Mahatma Gandhi Watermark (✓) -> Raised Intaglio Printing you can feel with your thumb (✓) -> Micro-lettering & Optically Variable Ink changing green to blue!"
             ),
         },
         {
-            "slug": "xmas_story_auto_driver_secret_santa",
-            "title": "The Auto Driver's ₹500 Secret Santa — Heartwarming Tamil Christmas Story",
+            "slug": "made3d_banana_peel_waste_to_bus_cng",
+            "title": "Kuppaiyila Podura Banana Peel-la Oru Bus Oduma? Zero-la Irundhu Bio-CNG Plant Build! (3D Tamil)",
             "summary": (
-                "All December, a humble Tamil auto driver saves ₹20 coins from every ride in a small tin box while passengers rush past chasing luxury gifts. "
-                "On Christmas Eve, he surprises a quiet children's home with glowing paper stars, new slippers, and hot sweet cakes — and an unexpected passenger recognizes him years later."
+                "Can everyday kitchen vegetable peels and market food waste actually fuel a city bus? Let's build a real Waste-to-Bio-CNG Plant from ZERO! "
+                "Step 1: Optical & Trommel Sorter separates plastic from wet organic waste (✓) -> Step 2: Shredder + Slurry Tank (✓) -> Step 3: Oxygen-Free Anaerobic Digester where bacteria turn waste into raw Biogas (✓) -> Step 4: CO2 Scrubber & High-Pressure Compressor yielding 96% pure Bio-CNG fuel!"
             ),
         },
         {
-            "slug": "xmas_story_estranged_father_son_star",
-            "title": "The Paper Christmas Star That Reunited Father & Son After 7 Years (Tamil Story)",
+            "slug": "made3d_beach_sand_to_smartphone_microchip",
+            "title": "Saadhaara Beach Sand Epdi ₹1 Lakh Smartphone Microchip Aagudhu? 3D Factory Journey! (Tamil)",
             "summary": (
-                "After a painful misunderstanding 7 years ago, a young engineer stops visiting his hometown. Every December, his ageing father still hangs "
-                "two glowing handmade paper stars on the veranda hoping his son will see the light from the bus stop. A snowy/rainy Christmas Eve bus journey heals everything."
+                "How does ordinary quartz silica sand become a 3-nanometer processor packing 20 BILLION microscopic switches smaller than a virus? "
+                "3D Cleanroom Build: Melt Silica Sand into 99.9999999% Pure Silicon Ingot (✓) -> Diamond Saw slices mirror-flat Wafers (✓) -> EUV Extreme Ultraviolet Laser prints billion-transistor circuits through atomic masks (✓) -> Copper Layering & Packaging!"
             ),
         },
         {
-            "slug": "xmas_story_20_year_old_christmas_letter",
-            "title": "The 20-Year-Old Undelivered Christmas Letter — Emotional Tamil Christmas Story",
+            "slug": "made3d_sea_water_to_drinking_water_desalination",
+            "title": "Uppu Kadal Thanni Epdi Chennai Drinking Water Aagudhu? Desalination Plant 3D Cutaway! (Tamil)",
             "summary": (
-                "While renovating an old small-town Tamil Nadu post office in December, a young postman discovers a yellowed Christmas card stamped 2006 "
-                "that slipped behind a wooden shelf. Determined to deliver it before midnight on December 24, his search uncovers a deeply moving family secret."
+                "Ocean water has 35,000 ppm salt — 100x too salty to drink! How do giant coastal plants like Chennai Nemmeli turn sea water into millions of liters of pure drinking water every day? "
+                "3D Plant Build: Deep-Sea Intake Screens protecting fish (✓) -> Multi-Media Sand & Ultrafiltration (✓) -> 60-Bar High-Pressure Reverse Osmosis Membrane racks (✓) -> Energy Recovery Turbines & Remineralization!"
             ),
         },
         {
-            "slug": "xmas_story_hospital_night_shift_nurse",
-            "title": "Christmas Eve in Ward 4 — The Night-Shift Nurse's Quiet Miracle (Tamil Story)",
+            "slug": "made3d_artificial_island_middle_of_ocean",
+            "title": "Kadalukku Naduvula Nilame Illaama Oru Artificial Island Epdi Katturaanga? Zero-to-Island 3D! (Tamil)",
             "summary": (
-                "Nurse Mary has to work the lonely Christmas Eve night shift away from her own child, caring for a grumpy elderly patient with no visitors. "
-                "With a tiny paper star, warm carol hum, and genuine patience, she melts his decades-old heartbreak and receives an unforgettable Christmas blessing."
+                "How do engineers build airports and whole cities right in the middle of deep ocean waves where no land existed before? "
+                "Zero-to-Build in 3D: Pouring loose sand washes away in waves (X) -> build interlocking Giant Rock Breakwater Wall (✓) -> Trailing Suction Hopper Dredgers rainbow-spray millions of tons of sea sand (✓) -> Vibro-Compaction steel pokers lock sand solid against earthquakes!"
             ),
         },
         {
-            "slug": "xmas_story_poor_tailor_warm_coat",
-            "title": "The Village Tailor's Last Stitch Before Midnight — Tamil Christmas Tale",
+            "slug": "made3d_undersea_fiber_optic_internet_cable",
+            "title": "India-la Irundhu America-ku 0.1 Second-la Internet Data Epdi Kadal Adiyila Pogudhu? 3D! (Tamil)",
             "summary": (
-                "A kind elderly tailor in a misty hill town stays awake late on December 24 mending clothes for neighbours who couldn't afford new Christmas dresses, "
-                "leaving nothing sewn for his own grandson. An unexpected midnight knock brings the warmest village surprise of his life."
+                "99% of global internet doesn't use satellites — it blasts as laser pulses through glass hairs laid 8 km deep under the ocean floor (with major landings right in Chennai)! "
+                "3D Cutaway: Hair-thin Pure Silica Fiber Cores bouncing total-internal-reflection lasers (✓) -> Copper Power Tube + Steel Wire Armor resisting shark bites & anchors (✓) -> Underwater Optical Repeaters boosting light every 70 km!"
             ),
         },
         {
-            "slug": "xmas_story_lost_wallet_christmas_eve",
-            "title": "₹18,000 Lost Wallet on December 24 — Honest Boy's Christmas Miracle (Tamil Story)",
+            "slug": "made3d_car_tyre_rubber_tree_to_highway",
+            "title": "Rubber Tree Paal Epdi 160 km/h Highway Car Tyre Aagudhu? Inside Tyre 3D Cutaway! (Tamil)",
             "summary": (
-                "A teenage newspaper delivery boy struggling to buy Christmas clothes finds a thick wallet with ₹18,000 cash and a hospital discharge slip near the church gate. "
-                "Choosing honesty over temptation on Christmas Eve changes both families' lives forever."
+                "Raw tree latex is soft and sticky like chewing gum — how does it transform into a car tyre supporting 2 tons at 160 km/h for 50,000 km? "
+                "3D Cutaway Build: Natural + Synthetic Rubber + Carbon Black strengthening (✓) -> High-Tensile Steel Wire Belts & Bead Rings (✓) -> High-heat Sulfur Vulcanization mold locking molecular cross-links + Water-channeling Tread Grooves!"
             ),
         },
         {
-            "slug": "xmas_story_two_rival_shopkeepers_feast",
-            "title": "Two Rival Shopkeepers & One Christmas Bell — Heartwarming Tamil Story",
+            "slug": "made3d_iron_ore_to_unbreakable_bridge_steel",
+            "title": "Red Rock Iron Ore Epdi Giant Bridge Steel Beam Aagudhu? Blast Furnace 3D Explainer! (Tamil)",
             "summary": (
-                "For 10 years, two neighbouring bakery and flower shop owners on a busy South Indian bazaar street refused to speak. "
-                "When a sudden Christmas Eve storm ruins one shop's awning and orders, the rival's quiet midnight rescue turns bitter enemies into lifelong brothers."
-            ),
-        },
-        {
-            "slug": "xmas_story_lonely_grandma_carol_choir",
-            "title": "The Dark House on Star Street — How Christmas Carols Changed One Life (Tamil Story)",
-            "summary": (
-                "Every house on the street sparkles with Christmas lights except one dark veranda where a lonely retired teacher lives alone. "
-                "Young boy Samuel convinces the neighbourhood kids to sing their very first carol at her gate, lighting up a heart that had been silent for years."
-            ),
-        },
-        {
-            "slug": "xmas_story_fishermens_christmas_lighthouse",
-            "title": "Stormy Christmas Eve at the Coast — The Lighthouse Prayer Miracle (Tamil Story)",
-            "summary": (
-                "On a rough December night along the Tamil Nadu coast, fishermen lose sight of the shore in heavy rain and fog. "
-                "The entire coastal village gathers holding lanterns and glowing church stars along the beach, guiding every boat safely home for Christmas dawn."
+                "How do rusty red rocks dug from mines turn into shiny rust-proof structural steel holding up 10-kilometer sea bridges? "
+                "3D Cutaway Factory: 1,600°C Blast Furnace stripping oxygen with Coke & Limestone (✓) -> Basic Oxygen Furnace burning excess brittle carbon down to 0.2% (✓) -> Continuous Casting & Giant Hot-Rolling Mills shaping H-beams!"
             ),
         },
     ],
-    "christmas_info": [
+    "human_body_science_3d": [
         {
-            "slug": "xmas_info_true_history_st_nicholas_santa",
-            "title": "Santa Claus Unmaiyil Yaar? The Shocking Real History of St. Nicholas Explained in Tamil!",
+            "slug": "body3d_heart_100_years_nonstop_pump",
+            "title": "Human Heart 100 Years Rest Illaama Epdi Pump Pannudhu? 4 Chambers & Valves 3D Cutaway! (Tamil)",
             "summary": (
-                "Explore the fascinating true 4th-century history of Saint Nicholas of Myra (modern Turkey) — a real generous bishop who secretly tossed gold "
-                "through windows to save poor daughters — and how Dutch 'Sinterklaas', Victorian poems, and 1930s red-coat art shaped modern Santa Claus."
+                "Your fist-sized heart beats 1,00,000 times EVERY single day — pumping 7,500 liters of blood without taking a 1-minute vacation for 80+ years! "
+                "Clean 3D Cutaway inside the heart: Built-in SA Node Natural Pacemaker spark (✓) -> Right Chambers sending blue deoxygenated blood to Lungs (✓) -> Left Muscular Chamber firing bright red oxygen-rich blood across 96,000 km of vessels (✓) -> 4 One-Way Valves creating the exact 'Lub-Dub' sound!"
             ),
         },
         {
-            "slug": "xmas_info_why_december_25_history",
-            "title": "Why Is Christmas Celebrated on December 25th? Real History & Astronomy Explained in Tamil!",
+            "slug": "body3d_painkiller_how_it_finds_headache",
+            "title": "Painkiller Tablet Saappitta 15 Mins-la Correct-aa Head Pain-a Epdi Kandupidikkudhu? 3D! (Tamil)",
             "summary": (
-                "Uncover the real historical records behind December 25: ancient Roman calendars, the Winter Solstice shift when daylight starts growing longer again, "
-                "the first recorded 336 AD celebration in Rome, and why Eastern Orthodox churches celebrate on January 7!"
+                "When you swallow a tiny white tablet for a headache or knee pain, how does it magically know WHERE the pain is? Surprise — it doesn't! "
+                "Clean 3D Journey inside the body: Dissolves in Stomach & enters Bloodstream everywhere (✓) -> Injured cells release COX enzymes making Prostaglandin alarm signals (✓) -> Painkiller molecules lock into COX enzymes like a puzzle key blocking pain alarms!"
             ),
         },
         {
-            "slug": "xmas_info_star_of_bethlehem_science",
-            "title": "Star of Bethlehem — Was It a Supernova, Comet, or Rare Planetary Conjunction? (Tamil Science)",
+            "slug": "body3d_stomach_acid_razor_shield",
+            "title": "Stomach Acid Iron Blade-aiyum Karikkum — Aana Namakku Stomach-a Yen Karikkala? 3D! (Tamil)",
             "summary": (
-                "Dive into real astronomy & Kepler's calculations: how modern astronomers analyzed ancient Babylonian & Chinese sky records from 7 BC to 2 BC — "
-                "examining the rare triple conjunction of Jupiter & Saturn, Venus-Jupiter alignment, and ancient comets."
+                "Your stomach produces pH 1.5 Hydrochloric Acid strong enough to corrode metal — why doesn't it burn straight through your own stomach wall? "
+                "3D Cross-Section inside the stomach: Parietal Cells pumping strong HCl acid to kill bacteria & break protein (✓) -> Thick Alkaline Bicarbonate Mucus Shield coating every millimeter (✓) -> Stomach lining replaces itself completely every 3-5 days!"
             ),
         },
         {
-            "slug": "xmas_info_1914_christmas_truce_ww1",
-            "title": "The 1914 Christmas Truce — When Enemy Soldiers Stopped World War I to Play Football! (Tamil)",
+            "slug": "body3d_kidney_180_litres_filter_nephrons",
+            "title": "Kidney Daily 180 Litres Blood-a Epdi Filter Pannudhu? 1 Million Nephrons 3D Cutaway! (Tamil)",
             "summary": (
-                "One of history's most astonishing true events: on December 24, 1914, amidst freezing trenches, German and British soldiers began singing 'Silent Night' "
-                "across No Man's Land, laid down weapons, shared food, and played football together on Christmas Day."
+                "Two bean-sized organs filter your ENTIRE blood supply 35 times every single day without clogging! "
+                "Clean 3D Cutaway zoom into a Kidney: 1 Million Microscopic Nephron filtration units (✓) -> Glomerulus pressure sieve separating waste from blood cells (✓) -> Smart Tubules reabsorbing 99% of clean water, glucose & minerals while flushing toxins out!"
             ),
         },
         {
-            "slug": "xmas_info_christmas_tree_origin_story",
-            "title": "How Did the Christmas Tree Tradition Begin? 500-Year Real History Explained in Tamil!",
+            "slug": "body3d_lungs_300_million_air_sacs",
+            "title": "Lungs Ulla 300 Million Air Balloons Epdi Oxygen-a Blood-la Mix Pannudhu? 3D Inside View! (Tamil)",
             "summary": (
-                "From ancient evergreen winter symbols to 16th-century Germany's paradise trees decorated with apples and candles, to Queen Victoria & Prince Albert's "
-                "1848 newspaper illustration that sparked a worldwide tradition — plus how electric fairy lights were invented in 1882!"
+                "You take 20,000 breaths a day — flatten out the inside of your two lungs and it covers an entire Tennis Court! "
+                "3D Cutaway flight down the windpipe: Diaphragm muscle pulls down creating vacuum suction (✓) -> Bronchi branching like an inverted tree into 300 million microscopic Alveoli bubbles (✓) -> Ultra-thin 0.5-micron barrier swapping Oxygen IN and CO2 OUT instantaneously!"
             ),
         },
         {
-            "slug": "xmas_info_tamil_nadu_christmas_heritage",
-            "title": "Christmas in Tamil Nadu — 500+ Years of History: San Thome, Velankanni & Paper Stars Explained!",
+            "slug": "body3d_brain_night_sleep_detox_memory",
+            "title": "Thookkathula Brain Rest Edukkala — Night-la Enna Secret Work Pannudhu? 3D Science! (Tamil)",
             "summary": (
-                "Celebrate the rich cultural history of Christmas across Tamil Nadu and South India: St. Thomas legacy at San Thome Basilica in Chennai, "
-                "Velankanni coastal celebrations, glowing bamboo paper stars, midnight carol rounds, and traditional Tamil Christmas plum cake & kuswar sweets."
+                "You think your brain shuts off when you fall asleep — actually, it runs its most critical maintenance shift of the day! "
+                "Clean 3D Neural Cutaway: Deep Sleep Glymphatic Wash — brain cells shrink slightly so fluid flushes out toxic amyloid waste (✓) -> Hippocampus replays today's lessons and saves permanent long-term memories to Cortex (✓) -> REM Sleep emotional reset!"
             ),
         },
         {
-            "slug": "xmas_info_10_unique_world_traditions",
-            "title": "10 Surprising Christmas Traditions Around the World You Won't Believe! (Tamil Info)",
+            "slug": "body3d_human_eye_576_megapixel_optics",
+            "title": "DSLR Camera vs 576 Megapixel Human Eye — Light Epdi Colour Picture Aagudhu? 3D Cutaway! (Tamil)",
             "summary": (
-                "Take a global cinema tour of fascinating Christmas customs: Japan's famous Christmas Eve fried chicken bookings, Venezuela's roller-skating to church, "
-                "Philippines' Giant Lantern Festival, Iceland's Yule Book Flood (gifting books on Dec 24), Australia's summer beach Christmas, and Norway's hidden brooms!"
+                "Even a ₹5 Lakh cinema camera struggles to beat the dynamic range and instant autofocus inside your 2.4 cm eyeball! "
+                "3D Optical Cutaway: Cornea & Iris aperture controlling light (✓) -> Flexible Crystalline Lens changing shape in milliseconds (✓) -> Upside-down image hits 120 Million Rods & 6 Million RGB Cones on the Retina -> Optic Nerve flips & renders crisp 3D color in your brain!"
             ),
         },
         {
-            "slug": "xmas_info_story_behind_silent_night_carols",
-            "title": "How a Broken Church Organ Created 'Silent Night' — Untold Stories of Famous Christmas Carols!",
+            "slug": "body3d_vaccine_immune_system_training",
+            "title": "Vaccine Body-kulla Poyi Immune Army-ku Epdi Training Kodukkudhu? 3D Animated Science! (Tamil)",
             "summary": (
-                "The true 1818 Austrian village story where a broken pipe organ forced a young priest and schoolteacher to compose 'Silent Night' for guitar in a few hours — "
-                "plus the surprising true origins of 'Jingle Bells' (originally written for Thanksgiving!) and 'We Wish You a Merry Christmas'."
-            ),
-        },
-        {
-            "slug": "xmas_info_hidden_meaning_christmas_symbols",
-            "title": "Why Red & Green? Hidden Meaning Behind Christmas Stars, Bells, Wreaths & Candy Canes! (Tamil)",
-            "summary": (
-                "Decode the real history and symbolism of every iconic Christmas visual: evergreen wreaths, red holly berries, church bells, stockings by the fireplace, "
-                "gifting traditions, and how the J-shaped peppermint candy cane evolved over 350 years."
-            ),
-        },
-        {
-            "slug": "xmas_info_christmas_economics_global_impact",
-            "title": "The Hidden Economics of Christmas — How December Moves Billions Across the World! (Tamil)",
-            "summary": (
-                "Mind-blowing real facts on the global December economy: how small artisans in India & China craft billions of lights and stars, why bakeries soak plum-cake "
-                "fruits months ahead, winter travel peaks, and charity giving surges worldwide every December."
+                "How does one tiny drop protect your body for years against dangerous viruses? Think of it as giving your body's defense army a 'Wanted Poster' BEFORE the real enemy arrives! "
+                "Clean 3D Microscopic Cutaway: Harmless blueprint/fragment enters (✓) -> Scout Macrophage cells study its spike shape (✓) -> B-Cells manufacture custom Y-shaped Antibodies (✓) -> Memory Cells stay on guard for years ready for instant neutralisation!"
             ),
         },
     ],
