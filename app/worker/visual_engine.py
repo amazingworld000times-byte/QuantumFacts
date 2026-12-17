@@ -849,12 +849,15 @@ async def acquire_realistic_scene_image(
         except Exception as exc:
             logger.warning("Cloudflare realistic generator skipped: %s", exc)
 
-    # 2. Hugging Face Free FLUX.1-schnell Space — ONLY if user explicitly chose 'hf_flux'!
-    # NEVER burn free HF ZeroGPU quota on still photos when Cloudflare is primary — save 100% of ZeroGPU for Wan 2.2 / EchoMimic video animation!
-    if image_provider == "hf_flux" and not tracker.zerogpu_exhausted and os.getenv("HF_TOKEN", "").strip():
+    # 2. Hugging Face Free FLUX.1-schnell Space — used when user chose 'hf_flux' OR as automatic Tier-2 overflow
+    # whenever Cloudflare's daily 10K free neurons hit 429 (prevents falling back to mismatched StockSnap photos!).
+    if (image_provider == "hf_flux" or tracker.cf_exhausted) and not tracker.zerogpu_exhausted and os.getenv("HF_TOKEN", "").strip():
         try:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                return pool.submit(_sync_generate_realistic_hf_flux, cinema_prompt, out_path, w, h).result(timeout=65)
+            async with _get_zerogpu_lock():
+                res_hf = await asyncio.to_thread(_sync_generate_realistic_hf_flux, cinema_prompt, out_path, w, h)
+                if res_hf and res_hf.exists():
+                    logger.info("Generated 4K realistic/3D frame via HF FLUX.1-schnell backup (%dx%d)", w, h)
+                    return res_hf
         except Exception as exc:
             if "ZeroGPU" in str(exc) or "quota" in str(exc).lower():
                 tracker.zerogpu_exhausted = True
