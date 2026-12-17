@@ -99,6 +99,9 @@ class QuotaTracker:
         self.horde_unavailable = False
         self.zerogpu_exhausted = False
         self.modal_unavailable = False
+        self.nvidia_exhausted = False
+        self.modelscope_exhausted = False
+        self.siliconflow_exhausted = False
         self.used_urls: set[str] = set()
         self.animated_clips_count: int = 0
         self.lipsync_clips_count: int = 0
@@ -849,7 +852,25 @@ async def acquire_realistic_scene_image(
         except Exception as exc:
             logger.warning("Cloudflare realistic generator skipped: %s", exc)
 
-    # 2. Hugging Face Free FLUX.1-schnell Space — used when user chose 'hf_flux' OR as automatic Tier-2 overflow
+    # 1B. Free No-Card Serverless Overflow Cascade when Cloudflare daily 10K neurons hit 429:
+    #     NVIDIA NIM (free RPM FLUX.1) -> ModelScope (daily free Qwen-Image/FLUX) -> SiliconFlow (FLUX.1-schnell)
+    if tracker.cf_exhausted:
+        from app.worker.free_cloud_providers import (
+            generate_image_modelscope,
+            generate_image_nvidia_nim,
+            generate_image_siliconflow,
+        )
+
+        for cloud_fn in (
+            lambda: generate_image_nvidia_nim(cinema_prompt, out_path, tracker, width=w, height=h),
+            lambda: generate_image_modelscope(cinema_prompt, out_path, tracker, width=w, height=h),
+            lambda: generate_image_siliconflow(cinema_prompt, out_path, tracker, width=w, height=h),
+        ):
+            c_res = await cloud_fn()
+            if c_res and c_res.exists():
+                return c_res
+
+    # 2. Hugging Face Free FLUX.1-schnell Space — used when user chose 'hf_flux' OR as automatic overflow
     # whenever Cloudflare's daily 10K free neurons hit 429 (prevents falling back to mismatched StockSnap photos!).
     if (image_provider == "hf_flux" or tracker.cf_exhausted) and not tracker.zerogpu_exhausted and os.getenv("HF_TOKEN", "").strip():
         try:

@@ -60,7 +60,15 @@ from app.worker.video_assembler import (
 )
 from app.worker.kaggle_gpu import (
     animate_scenes_batch_kaggle,
+    animate_scenes_batch_kaggle_tpu,
     is_kaggle_gpu_configured,
+    is_kaggle_tpu_configured,
+)
+from app.worker.free_cloud_providers import (
+    animate_video_nvidia_nim,
+    animate_video_siliconflow,
+    is_nvidia_nim_configured,
+    is_siliconflow_configured,
 )
 from app.worker.lightning_gpu import (
     animate_scenes_batch_lightning,
@@ -753,8 +761,10 @@ async def _render_comic_sequence_with_qa(
         or force_lg_all
     )
     has_kaggle_gpu = is_kaggle_gpu_configured()
+    has_kaggle_tpu = is_kaggle_tpu_configured()
     has_lightning_gpu = is_lightning_gpu_configured()
-    use_lightning_batch = bool((has_kaggle_gpu or has_lightning_gpu) and ai_video_budget[0] > 0 and want_lightning_here)
+    has_free_cloud_vid = is_nvidia_nim_configured() or is_siliconflow_configured()
+    use_lightning_batch = bool((has_kaggle_gpu or has_kaggle_tpu or has_lightning_gpu or has_free_cloud_vid) and ai_video_budget[0] > 0 and want_lightning_here)
     per_shot_budget = [0] if use_lightning_batch else ai_video_budget
     has_cf_flux = bool(os.getenv("CF_ACCOUNT_ID", "").strip() and os.getenv("CF_API_TOKEN", "").strip())
     # Studio V12: When Kaggle Dual-T4 + Cloudflare FLUX-2-Klein-4B are both available, generate crisp 4K FLUX
@@ -1008,9 +1018,12 @@ async def _render_comic_sequence_with_qa(
         else:
             note(f"AI Visual Vision Audit PASSED all {len(panel_audit_list)} realistic frames cleanly!")
 
-    # Step C2: 24/7 Unattended Yearlong Free GPU Cascade:
-    #   Priority 1 (Yearlong $0.00 Forever — 30 Free GPU hrs/week!): Kaggle Dual-T4 (RealVisXL + Ditto-TalkingHead PyTorch!)
-    #   Priority 2 (Automatic Backup): Lightning AI L40S (RealVisXL + LongCat-Video-Avatar-1.6!)
+    # Step C2: Studio V14 5-Tier Yearlong $0.00 Accelerator Cascade:
+    #   Tier 1: Kaggle Dual-T4 GPU (6 hrs/wk free — Wan2.2-5B-Turbo + Ditto V2V, pre-flight quota guarded!)
+    #   Tier 2: Kaggle TPU v5e-8 (20 hrs/wk free — LTX-Video-0.9.5 native bf16, pre-flight quota guarded!)
+    #   Tier 3: Free No-Card Serverless Video APIs (SiliconFlow Wan2.2 + NVIDIA NIM Cosmos/SVD!)
+    #   Tier 4: Lightning AI L40S (backup if credits exist)
+    #   Tier 5: Hugging Face ZeroGPU Multi-Space Failover (Wan 2.2 -> Wan 2.1 daily free!)
     if use_lightning_batch and ai_video_budget[0] > 0:
         if has_kaggle_gpu and ai_video_budget[0] > 0:
             ls_before_kg = tracker.lipsync_clips_count
@@ -1031,9 +1044,49 @@ async def _render_comic_sequence_with_qa(
             ls_added_kg = tracker.lipsync_clips_count - ls_before_kg
             if kg_count > 0:
                 note(
-                    f"Kaggle Dual-T4 (Yearlong Free 30h/wk GPU) generated & animated {kg_count} live-action clip(s) "
-                    f"({ls_added_kg} with Ditto-TalkingHead real-time Tamil lip-sync) at $0.00!"
+                    f"Kaggle Dual-T4 GPU (Free Weekly Pool) animated {kg_count} clip(s) "
+                    f"({ls_added_kg} with Tamil lip-sync) at $0.00!"
                 )
+
+        if has_kaggle_tpu and ai_video_budget[0] > 0:
+            tpu_count = await animate_scenes_batch_kaggle_tpu(
+                job_id=job_id,
+                prefix=prefix,
+                active_items=active_items,
+                work_dir=work_dir,
+                tracker=tracker,
+                ai_video_budget=ai_video_budget,
+                orientation=orientation,
+                animated_videos_out=animated_videos_out,
+            )
+            if tpu_count > 0:
+                note(
+                    f"Kaggle TPU v5e-8 (20h/wk Free Pool) animated {tpu_count} real LTX-Video clip(s) at $0.00!"
+                )
+
+        # Tier 3: Free Serverless Cloud Video APIs (SiliconFlow Wan2.2 -> NVIDIA NIM Cosmos/SVD)
+        if has_free_cloud_vid and ai_video_budget[0] > 0:
+            cloud_need = [it for it in active_items if not it.get("is_vid_1") and it.get("img_1") and Path(it["img_1"]).exists()]
+            cloud_done = 0
+            for it in cloud_need:
+                if ai_video_budget[0] <= 0:
+                    break
+                idx = int(it["idx"])
+                sc = it["sc"]
+                p1 = str(sc.get("visual_prompt_1") or sc.get("visual_prompt") or story.title)
+                vid_out = work_dir / f"shot_{prefix}_{idx:02d}_cloud_vid.mp4"
+                c_vid = await animate_video_siliconflow(Path(it["img_1"]), p1, vid_out, tracker, orientation=orientation)
+                if not c_vid:
+                    c_vid = await animate_video_nvidia_nim(Path(it["img_1"]), p1, vid_out, tracker, orientation=orientation)
+                if c_vid and c_vid.exists():
+                    it["asset_1"] = c_vid
+                    it["is_vid_1"] = True
+                    ai_video_budget[0] = max(0, ai_video_budget[0] - 1)
+                    cloud_done += 1
+                    if animated_videos_out is not None:
+                        animated_videos_out.append((c_vid, Path(it["img_1"])))
+            if cloud_done > 0:
+                note(f"Free Serverless Cloud Video API (SiliconFlow/NVIDIA NIM) animated {cloud_done} clip(s) at $0.00!")
 
         if has_lightning_gpu and ai_video_budget[0] > 0:
             ls_before = tracker.lipsync_clips_count

@@ -32,8 +32,10 @@ from app.worker.lightning_gpu import _build_sdxl_portrait_prompt, _is_foreground
 logger = logging.getLogger("tamil_studio.kaggle_gpu")
 
 KAGGLE_WORKER_SCRIPT = BASE_DIR / "kaggle_worker" / "animate_kaggle.py"
+KAGGLE_TPU_WORKER_SCRIPT = BASE_DIR / "kaggle_worker" / "animate_kaggle_tpu.py"
 DEFAULT_DATASET_SLUG = "qf-batch-input"
 DEFAULT_KERNEL_SLUG = "qf-cinema-worker"
+DEFAULT_TPU_KERNEL_SLUG = "qf-tpu-worker"
 
 
 def _find_kaggle_bin() -> str | None:
@@ -494,6 +496,293 @@ async def animate_scenes_batch_kaggle(
         ai_video_budget[0] = max(0, ai_video_budget[0] - 1)
         ls_tag = " + REAL-TIME TAMIL LIP-SYNC" if is_ls else ""
         note_s = f"Animated real live-action{ls_tag} clip #{tracker.animated_clips_count} ({reason}) via {eng_label} ($0.00)!"
+        logger.info(note_s)
+        tracker.animation_notes.append(note_s)
+
+    return animated_ok
+
+
+def is_kaggle_tpu_configured() -> bool:
+    ok_auth, _ = _ensure_kaggle_auth_env()
+    return bool(ok_auth and _find_kaggle_bin() and KAGGLE_TPU_WORKER_SCRIPT.exists())
+
+
+def check_kaggle_tpu_quota(min_remaining_sec: float = 300.0) -> tuple[bool, float, str]:
+    """Pre-flight check against Kaggle's tpuQuota (20.0 FREE hours/week TPU v5e-8 resetting every Saturday!)."""
+    ok_auth, _ = _ensure_kaggle_auth_env()
+    if not ok_auth:
+        return False, 0.0, "Kaggle credentials not configured"
+    try:
+        from kaggle.api.kaggle_api_extended import KaggleApi
+
+        api = KaggleApi()
+        api.authenticate()
+        raw = api.quota_view()
+        data = raw if isinstance(raw, dict) else json.loads(raw if isinstance(raw, str) else str(raw))
+        tq = data.get("tpuQuota") or {}
+        used_s = _parse_kaggle_seconds(tq.get("timeUsed"))
+        allowed_s = _parse_kaggle_seconds(tq.get("totalTimeAllowed"))
+        refresh = str(data.get("quotaRefreshTime") or "Saturday 00:00 UTC")
+        if allowed_s > 0:
+            rem_s = max(0.0, allowed_s - used_s)
+            if rem_s < min_remaining_sec:
+                return (
+                    False,
+                    rem_s,
+                    f"Kaggle weekly TPU quota exhausted ({used_s/3600:.1f}h / {allowed_s/3600:.1f}h used; resets {refresh})",
+                )
+            return True, rem_s, f"Kaggle TPU v5e-8 quota ok ({rem_s/3600:.2f}h remaining; resets {refresh})"
+    except Exception as exc:
+        logger.debug("Kaggle TPU quota_view check skipped (%s)", exc)
+    return True, 3600.0, "Kaggle TPU quota check unavailable; proceeding"
+
+
+def _sync_run_kaggle_tpu_batch(
+    *,
+    job_id: str,
+    prefix: str,
+    scene_requests: list[dict[str, Any]],
+    work_dir: Path,
+) -> dict[str, tuple[Path, Path | None, str]]:
+    """
+    Studio V14 Tier-2 Yearlong Free Accelerator: Kaggle TPU v5e-8 (20 FREE hrs/week!).
+    Uploads crisp keyframes to `{user}/qf-batch-input`, pushes `animate_kaggle_tpu.py` with
+    `--accelerator TpuV5E8` (`LTX-Video-0.9.5` native bfloat16), polls cleanly, and downloads animated MP4s.
+    """
+    ok_auth, username = _ensure_kaggle_auth_env()
+    if not scene_requests or not ok_auth:
+        return {}
+
+    quota_ok, _, quota_msg = check_kaggle_tpu_quota()
+    if not quota_ok:
+        raise RuntimeError(quota_msg)
+    logger.info("%s", quota_msg)
+
+    ds_slug = os.getenv("KAGGLE_DATASET_SLUG", DEFAULT_DATASET_SLUG).strip() or DEFAULT_DATASET_SLUG
+    tpu_slug = os.getenv("KAGGLE_TPU_KERNEL_SLUG", DEFAULT_TPU_KERNEL_SLUG).strip() or DEFAULT_TPU_KERNEL_SLUG
+    kernel_ref = f"{username}/{tpu_slug}"
+
+    tag_clean = re.sub(r"[^a-z0-9_]", "", f"tpu_{prefix}_{job_id[-8:]}_{int(time.time()) % 10000}".lower())
+    ds_stage_dir = work_dir / f"_kgtpu_ds_{tag_clean}"
+    krn_stage_dir = work_dir / f"_kgtpu_krn_{tag_clean}"
+    out_local_dir = work_dir / f"kaggle_tpu_out_{prefix}"
+    ds_stage_dir.mkdir(parents=True, exist_ok=True)
+    krn_stage_dir.mkdir(parents=True, exist_ok=True)
+    out_local_dir.mkdir(parents=True, exist_ok=True)
+
+    manifest_items: list[dict[str, Any]] = []
+    try:
+        for req in scene_requests:
+            sid = str(req["id"])
+            src_img = Path(req["image_path"]) if req.get("image_path") else None
+            if not src_img or not src_img.exists():
+                continue
+            img_name = f"{sid}_in{src_img.suffix or '.jpg'}"
+            shutil.copy2(src_img, ds_stage_dir / img_name)
+            manifest_items.append(
+                {
+                    "id": sid,
+                    "image": img_name,
+                    "prompt": str(req.get("prompt") or ""),
+                    "orientation": str(req.get("orientation") or "vertical"),
+                    "seed": int(req.get("seed") or 42),
+                }
+            )
+
+        if not manifest_items:
+            return {}
+
+        (ds_stage_dir / "manifest.json").write_text(
+            json.dumps(
+                {"job_id": job_id, "prefix": prefix, "tag": tag_clean, "ltx_frames": 73, "ltx_steps": 24, "items": manifest_items},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+        logger.info("Uploading Kaggle TPU v5e-8 batch (%d scenes) to %s/%s...", len(manifest_items), username, ds_slug)
+        ds_ref = _upload_batch_dataset(username, ds_slug, ds_stage_dir, tag_clean)
+
+        shutil.copy2(KAGGLE_TPU_WORKER_SCRIPT, krn_stage_dir / "animate_kaggle_tpu.py")
+        k_meta = {
+            "id": kernel_ref,
+            "title": tpu_slug,
+            "code_file": "animate_kaggle_tpu.py",
+            "language": "python",
+            "kernel_type": "script",
+            "is_private": "true",
+            "enable_gpu": "false",
+            "enable_tpu": "true",
+            "machine_shape": "TpuV5E8",
+            "enable_internet": "true",
+            "dataset_sources": [ds_ref],
+            "competition_sources": [],
+            "kernel_sources": [],
+            "model_sources": [],
+        }
+        (krn_stage_dir / "kernel-metadata.json").write_text(json.dumps(k_meta, indent=2), encoding="utf-8")
+
+        push = _run_kaggle_cli(["kernels", "push", "-p", str(krn_stage_dir), "--accelerator", "TpuV5E8"], timeout=90)
+        push_txt = f"{push.stdout or ''}\n{push.stderr or ''}".strip()
+        if push.returncode != 0 or "push error" in push_txt.lower() or "too new" in push_txt.lower():
+            raise RuntimeError(f"Kaggle TPU kernel push rejected: {push_txt[:260]}")
+
+        logger.info("Kaggle TPU v5e-8 kernel '%s' launched (%s)...", kernel_ref, push_txt.splitlines()[0][:120])
+
+        t0 = time.time()
+        last_st = ""
+        final_low = ""
+        consec_err = 0
+        saw_running = False
+        time.sleep(10)
+        while time.time() - t0 < 2700:
+            st = _run_kaggle_cli(["kernels", "status", kernel_ref], timeout=45)
+            st_txt = (st.stdout or st.stderr or "").strip()
+            low = st_txt.lower()
+            if st.returncode != 0 and "status" not in low:
+                consec_err += 1
+                if consec_err >= 8:
+                    raise RuntimeError(f"Kaggle TPU status poll failed: {st_txt[:220]}")
+                time.sleep(10)
+                continue
+            consec_err = 0
+            if st_txt != last_st:
+                logger.info("Kaggle TPU '%s' (%.0fs): %s", kernel_ref, time.time() - t0, st_txt[:160])
+                last_st = st_txt
+            final_low = low
+            if "running" in low:
+                saw_running = True
+            if "complete" in low or "error" in low or "cancel" in low:
+                break
+            if not saw_running and "queued" in low and (time.time() - t0) > 720:
+                try:
+                    _run_kaggle_cli(["kernels", "delete", kernel_ref, "--yes"], timeout=45)
+                except Exception:
+                    pass
+                raise RuntimeError(f"Kaggle TPU stayed QUEUED >12 min ({st_txt[:120]}) — cleared queue slot")
+            time.sleep(12)
+
+        if "complete" not in final_low:
+            _run_kaggle_cli(["kernels", "output", kernel_ref, "-p", str(out_local_dir)], timeout=120)
+            log_tail = ""
+            for lf in out_local_dir.glob("*.log"):
+                log_tail = lf.read_text(encoding="utf-8", errors="ignore")[-900:]
+            raise RuntimeError(f"Kaggle TPU ended non-complete ({last_st}). Tail: {log_tail}")
+
+        dl = _run_kaggle_cli(["kernels", "output", kernel_ref, "-p", str(out_local_dir)], timeout=300)
+        if dl.returncode != 0:
+            raise RuntimeError(f"Kaggle TPU output download failed: {(dl.stderr or dl.stdout or '')[:240]}")
+
+        meta_by_id: dict[str, tuple[str, bool]] = {}
+        res_json = out_local_dir / "results.json"
+        if res_json.exists():
+            try:
+                for row in json.loads(res_json.read_text(encoding="utf-8")):
+                    if row.get("ok"):
+                        meta_by_id[str(row["id"])] = (
+                            str(row.get("engine") or "Kaggle TPU v5e-8 / LTX-Video"),
+                            bool(row.get("full_body_tpu", False)),
+                        )
+            except Exception:
+                pass
+
+        results_map: dict[str, tuple[Path, Path | None, str]] = {}
+        for item in manifest_items:
+            sid = str(item["id"])
+            local_mp4 = out_local_dir / f"{sid}.mp4"
+            cand_still = out_local_dir / f"{sid}_still.jpg"
+            local_still = cand_still if (cand_still.exists() and cand_still.stat().st_size > 10_000) else None
+            eng_lbl, is_real_tpu = meta_by_id.get(sid, ("Kaggle TPU v5e-8 / LTX-Video", True))
+            if is_real_tpu and local_mp4.exists() and local_mp4.stat().st_size > 25_000:
+                results_map[sid] = (local_mp4, local_still, eng_lbl)
+        logger.info("Kaggle TPU v5e-8 downloaded %d/%d real LTX-Video clip(s) in %.1fs ($0.00!).", len(results_map), len(manifest_items), time.time() - t0)
+        return results_map
+    finally:
+        shutil.rmtree(ds_stage_dir, ignore_errors=True)
+        shutil.rmtree(krn_stage_dir, ignore_errors=True)
+
+
+async def animate_scenes_batch_kaggle_tpu(
+    *,
+    job_id: str,
+    prefix: str,
+    active_items: list[dict[str, Any]],
+    work_dir: Path,
+    tracker: Any,
+    ai_video_budget: list[int],
+    orientation: str,
+    animated_videos_out: list[tuple[Path, Path]] | None = None,
+) -> int:
+    """Animate up to ai_video_budget[0] scenes via free Kaggle TPU v5e-8 (20h/wk, LTX-Video-0.9.5 bf16)."""
+    if not is_kaggle_tpu_configured() or ai_video_budget[0] <= 0:
+        return 0
+
+    from app.worker.visual_engine import validate_real_video_local
+
+    reqs: list[dict[str, Any]] = []
+    item_by_id: dict[str, dict[str, Any]] = {}
+    limit = int(ai_video_budget[0])
+
+    for it in active_items:
+        if len(reqs) >= limit:
+            break
+        if it.get("is_vid_1"):
+            continue
+        img_p = it.get("img_1")
+        if not img_p or not Path(img_p).exists():
+            continue
+        idx = int(it["idx"])
+        sc = it["sc"]
+        base_prompt = str(sc.get("visual_prompt_1") or sc.get("comic_prompt_1") or sc.get("visual_prompt") or "")
+        sid = f"{prefix}_tpu_s{idx:02d}"
+        reqs.append(
+            {
+                "id": sid,
+                "image_path": str(img_p),
+                "prompt": base_prompt[:240],
+                "orientation": orientation,
+                "seed": 42 + idx * 17 + int(it.get("redo_seed_offset") or 0),
+            }
+        )
+        item_by_id[sid] = it
+
+    if not reqs:
+        return 0
+
+    try:
+        out_map = await asyncio.to_thread(
+            _sync_run_kaggle_tpu_batch,
+            job_id=job_id,
+            prefix=prefix,
+            scene_requests=reqs,
+            work_dir=work_dir,
+        )
+    except Exception as exc:
+        msg = f"Kaggle TPU v5e-8 batch skipped ({str(exc)[:260]})"
+        logger.warning(msg)
+        tracker.animation_notes.append(msg)
+        return 0
+
+    animated_ok = 0
+    for sid, (mp4_p, still_p, eng_label) in out_map.items():
+        ok, reason = validate_real_video_local(mp4_p, min_width=320, min_dur=1.2)
+        if not ok:
+            logger.warning("Kaggle TPU clip %s failed validation (%s)", sid, reason)
+            continue
+        it = item_by_id[sid]
+        if still_p and still_p.exists():
+            it["img_1"] = still_p
+        it["asset_1"] = mp4_p
+        it["is_vid_1"] = True
+        it["is_lipsynced_1"] = False
+        img_still = it.get("img_1")
+        if animated_videos_out is not None and img_still and Path(img_still).exists():
+            animated_videos_out.append((mp4_p, Path(img_still)))
+        animated_ok += 1
+        tracker.animated_clips_count += 1
+        ai_video_budget[0] = max(0, ai_video_budget[0] - 1)
+        note_s = f"Animated real 3D/cinema clip #{tracker.animated_clips_count} ({reason}) via {eng_label} ($0.00)!"
         logger.info(note_s)
         tracker.animation_notes.append(note_s)
 
