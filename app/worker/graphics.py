@@ -546,7 +546,8 @@ def render_build_checklist_overlay_png(
     gold_fill = (gold_r, gold_g, gold_b, 255)
 
     pad_x = int(width * (0.028 if not is_vertical else 0.042))
-    pad_y = int(height * (0.036 if not is_vertical else 0.068))
+    # Studio V15: Start 9:16 Shorts HUD at 13.8% from top so YouTube Shorts Pause/Mute/Menu icons NEVER cover checklist!
+    pad_y = int(height * (0.036 if not is_vertical else 0.138))
 
     # 1. Top-Left Gamified Build Checklist Stack (max 6 crisp pills!)
     steps = [s for s in (build_checklist or []) if isinstance(s, dict) and str(s.get("label") or "").strip()][:6]
@@ -621,7 +622,8 @@ def render_build_checklist_overlay_png(
 
     # 2. Top-Right Spec / Depth / Stage Pill
     s_lbl = _clean_pill_text((spec_label or "").upper(), 28)
-    s_val = _clean_pill_text(spec_value or "", 24)
+    s_val_raw = re.sub(r"\b(\d+)\s*C\b", r"\1°C", str(spec_value or ""))
+    s_val = _clean_pill_text(s_val_raw, 24)
     right_y_bottom = pad_y
     if s_lbl or s_val:
         lbl_sz = int(height * (0.016 if not is_vertical else 0.013))

@@ -49,10 +49,10 @@ STYLIZED_3D_CINEMA_PREFIX = (
 )
 CUTAWAY_3D_EXPLAINER_PREFIX = (
     "ULTRA HIGH RESOLUTION 4K clean 3D CGI Blender engineering and science cutaway animation still, "
-    "crisp daylight or bright studio lighting, vibrant industrial colors (cobalt blue machinery, bright yellow accents, "
-    "brushed steel pipes, textured geological soil-and-granite cross-section or half-sliced transparent 3D shell revealing internal parts), "
-    "isometric or vertical cross-section cutaway explainer composition with clean breathing room in top-left corner, "
-    "strictly NO human talking head, NO text, NO words, NO letters, NO numbers, NO labels, NO arrows, NO watermarks"
+    "crisp daylight or bright modern studio lighting matched strictly to the exact topic environment, vibrant industrial colors "
+    "(cobalt blue machinery, bright yellow accents, brushed steel pipes, half-sliced transparent 3D shell revealing precise internal mechanisms), "
+    "clean cutaway explainer composition with generous breathing room in top-left corner, "
+    "strictly NO random dirt/mud slabs unless underground drilling, NO deformed people, NO text, NO words, NO letters, NO numbers, NO labels, NO arrows, NO watermarks"
 )
 POV_COMIC_STYLE_PREFIX = REALISTIC_CINEMA_STYLE_PREFIX
 

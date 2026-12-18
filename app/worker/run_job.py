@@ -74,6 +74,12 @@ from app.worker.lightning_gpu import (
     animate_scenes_batch_lightning,
     is_lightning_gpu_configured,
 )
+from app.worker.procedural_animator import (
+    extract_video_poster_still,
+    generate_and_verify_procedural_3d_script,
+    is_procedural_3d_available,
+    render_procedural_3d_scene_clip,
+)
 from app.worker.visual_engine import (
     DEFAULT_WAN_VIDEO_SPACE,
     QuotaTracker,
@@ -242,6 +248,7 @@ def _render_single_scene_clip_sync(
     work_dir: Path,
     config: dict[str, Any],
     is_lipsynced_1: bool = False,
+    has_baked_hud: bool = False,
 ) -> tuple[Path, float]:
     """Assemble one statement clip with 3 to 4 crisp realistic animated beats + 30fps chart/question + karaoke captions."""
     anchor = config.get("anchor", {})
@@ -256,13 +263,16 @@ def _render_single_scene_clip_sync(
     use_three_beats = has_shot_2 and total_scene_dur >= 4.4
     motion_beat = sc.get("motion_beat") or {}
     beat_kind = str(motion_beat.get("kind") or "")
-    skip_mg = bool(sc.get("skip_motion_beat") or not motion_beat)
+    skip_mg = bool(sc.get("skip_motion_beat") or not motion_beat or has_baked_hud)
 
-    # Studio V13: Signature 'Zero-to-Build / What's Inside' 3D Cutaway Gamified Build Checklist HUD!
+    # Studio V13/V15: Signature 'Zero-to-Build / What's Inside' 3D Cutaway Gamified Build Checklist HUD!
+    # When rendered via Studio V15 Procedural 3D Skia Engine (`has_baked_hud=True`), the animated HUD is already baked cleanly!
     build_checklist = sc.get("build_checklist") if isinstance(sc.get("build_checklist"), list) else []
-    has_build_hud = len(build_checklist) > 0
+    has_build_hud = len(build_checklist) > 0 and not has_baked_hud
     ov1_png: Path | None = None
-    if has_build_hud:
+    if has_baked_hud:
+        ov1_png = None
+    elif has_build_hud:
         ov1_png = render_build_checklist_overlay_png(
             work_dir / f"{prefix}_hud_{idx:02d}.png",
             width=width,
@@ -752,13 +762,90 @@ async def _render_comic_sequence_with_qa(
     genre_kind = get_genre(config.get("content_mode", "pov_life_finance")).get("pipeline_kind", "")
     vis_style = str(config.get("visual_style") or "realistic_cinema")
     force_lg_all = os.getenv("FORCE_LIGHTNING_ALL_GENRES", "").strip().lower() in ("1", "true", "yes")
-    # Yearlong Free GPU Cascade: use Cloud GPU (Priority 1: Kaggle Dual-T4 30h/wk FREE forever -> Priority 2: Lightning L40S)
-    # ONLY for 100% Animated Cinema, Lip-Sync mode, or talking Comedy/Drama genres! Documentaries use $0.00 FLUX + HF ZeroGPU!
+
+    # Studio V15 PRIMARY 100% ANIMATED ENGINE for ALL 'how_it_works_3d' (Understanding Things / Zero-to-Build / What's Inside):
+    # Code-Driven Procedural 2.5D/3D Skia Engine (@napi-rs/canvas -> FFmpeg 30fps at exact 1920x1080 or 1080x1920)!
+    # Zero GPU quota, zero AI diffusion hallucinations (no melted people, no random mud slabs, no fake banknote text!).
+    use_procedural_3d = bool(genre_kind == "how_it_works_3d" and is_procedural_3d_available())
+    procedural_done_ids: set[int] = set()
+    if use_procedural_3d:
+        try:
+            proc_script, proc_meta, _proc_sheet = await generate_and_verify_procedural_3d_script(
+                topic_title=story.title,
+                content_mode=str(config.get("content_mode") or "how_machines_build_3d"),
+                scenes=[it["sc"] for it in active_items],
+                work_dir=work_dir,
+                width=width,
+                height=height,
+                prefix=prefix,
+                channel_name=channel_name,
+                gemini_model=gemini_model,
+                groq_model=groq_model,
+                note_fn=note,
+            )
+            proc_sem = asyncio.Semaphore(min(3, max(1, os.cpu_count() or 2)))
+
+            async def _render_proc_item(item: dict[str, Any]) -> None:
+                async with proc_sem:
+                    idx = int(item["idx"])
+                    s_num = int(item["sc"].get("scene_number") or idx)
+                    t_pad = XFADE_SEC if idx < len(active_items) else 0.65
+                    clip_dur = float(item["seg_dur"]) + t_pad + 0.15
+                    out_mp4 = work_dir / f"proc3d_{prefix}_{idx:02d}.mp4"
+                    try:
+                        await asyncio.to_thread(
+                            render_procedural_3d_scene_clip,
+                            script_path=proc_script,
+                            meta_path=proc_meta,
+                            scene_num=s_num,
+                            duration=clip_dur,
+                            width=width,
+                            height=height,
+                            out_mp4=out_mp4,
+                            fps=30,
+                        )
+                        poster = await asyncio.to_thread(
+                            extract_video_poster_still,
+                            out_mp4,
+                            work_dir / f"proc3d_{prefix}_{idx:02d}_poster.jpg",
+                            min(2.2, max(0.6, clip_dur * 0.55)),
+                        )
+                        item["asset_1"] = out_mp4
+                        item["is_vid_1"] = True
+                        item["img_1"] = poster
+                        item["has_baked_hud"] = True
+                        item["is_procedural_3d"] = True
+                        item["asset_2"] = None
+                        item["is_vid_2"] = False
+                        item["img_2"] = None
+                        item["asset_3"] = None
+                        item["is_vid_3"] = False
+                        item["img_3"] = None
+                        procedural_done_ids.add(idx)
+                        tracker.animated_clips_count += 1
+                    except Exception as p_exc:
+                        note(f"Procedural 3D scene {idx} render fallback: {str(p_exc)[:120]}")
+
+            await asyncio.gather(*(_render_proc_item(it) for it in active_items))
+            if procedural_done_ids:
+                note(
+                    f"Studio V15 Procedural 3D Skia Engine animated {len(procedural_done_ids)}/{len(active_items)} "
+                    f"continuous 30fps scenes natively at {width}x{height} ($0.00, zero AI hallucinations)!"
+                )
+        except Exception as proc_exc:
+            note(f"Procedural 3D choreographer warning (falling back cleanly): {str(proc_exc)[:140]}")
+
+    all_procedural_done = bool(use_procedural_3d and len(procedural_done_ids) == len(active_items))
+
+    # Yearlong Free GPU Cascade: use Cloud GPU/TPU when Procedural 3D didn't handle the sequence
     want_lightning_here = bool(
-        pure_animated_mode
-        or vis_style == "realistic_lipsync"
-        or genre_kind in ("comedy_skit", "story_drama")
-        or force_lg_all
+        (not all_procedural_done)
+        and (
+            pure_animated_mode
+            or vis_style == "realistic_lipsync"
+            or genre_kind in ("comedy_skit", "story_drama", "how_it_works_3d")
+            or force_lg_all
+        )
     )
     has_kaggle_gpu = is_kaggle_gpu_configured()
     has_kaggle_tpu = is_kaggle_tpu_configured()
@@ -776,6 +863,8 @@ async def _render_comic_sequence_with_qa(
     )
 
     async def _acquire_for_item(item: dict[str, Any]) -> None:
+        if item["idx"] in procedural_done_ids and item.get("asset_1") and Path(item["asset_1"]).exists():
+            return
         async with acq_sem:
             idx = item["idx"]
             sc = item["sc"]
@@ -846,9 +935,14 @@ async def _render_comic_sequence_with_qa(
                         panel_meta[pid3] = {"prompt": p3_prompt, "stock": sq1, "path": i3, "scene": item, "asset_slot": "asset_3", "img_slot": "img_3", "vid_slot": "is_vid_3"}
                 return
 
-            # Studio V12: NEVER reuse 16:9 landscape Long clips/images for a 9:16 portrait Short when Kaggle/GPU
-            # cinema animation is active — generate native 9:16 vertical FLUX keyframes & native 9:16 animated clips!
-            allow_long_reuse = bool(not is_long_seq and not use_lightning_batch and not pure_animated_mode)
+            # Studio V12/V15: NEVER reuse 16:9 landscape Long clips/images for a 9:16 portrait Short when Kaggle/GPU
+            # cinema animation or 3D cutaway engineering is active — generate native 9:16 vertical framing!
+            allow_long_reuse = bool(
+                not is_long_seq
+                and not use_lightning_batch
+                and not pure_animated_mode
+                and genre_kind != "how_it_works_3d"
+            )
             reused_from_long = bool(allow_long_reuse and reusable_comic_pool and len(reusable_comic_pool) >= 2)
             # Shot 1: Hero realistic AI-animated video / cinema frame (prefer reusing REAL animated MP4 clips from Long in 'both' mode!)
             if allow_long_reuse and reusable_video_pool and (idx - 1) < len(reusable_video_pool):
@@ -1180,7 +1274,8 @@ async def _render_comic_sequence_with_qa(
         item["is_lipsynced_1"] = False
 
     # GATE 3 (Step C3): Fast Pre-Assembly Deterministic Media Integrity Check (catches corrupt/blank/frozen clips at $0.00!)
-    # Avoids launching wasteful extra L40S containers for subjective Vision nitpicks (Final QA Step E audits all rendered frames!).
+    # Note: Studio V15 procedural 3D clips already pass per-scene Skia motion verification (`motion_diff >= 0.18`) on clean
+    # zero-grain studio backgrounds, so skip noisy-camera `max_frame_diff >= 0.8` false-positives on procedural 3D clips!
     broken_pre_items: list[tuple[dict[str, Any], str]] = []
     for item in active_items:
         a1 = item.get("asset_1")
@@ -1189,7 +1284,7 @@ async def _render_comic_sequence_with_qa(
             Path(a1) if a1 else Path(""),
             is_video=is_v1,
             expected_min_dur=1.2,
-            require_motion=is_v1,
+            require_motion=bool(is_v1 and not item.get("is_procedural_3d")),
         )
         if not ok_m:
             broken_pre_items.append((item, msg_m))
@@ -1243,6 +1338,7 @@ async def _render_comic_sequence_with_qa(
                 asset_1=item["asset_1"],
                 is_vid_1=item["is_vid_1"],
                 is_lipsynced_1=bool(item.get("is_lipsynced_1", False)),
+                has_baked_hud=bool(item.get("has_baked_hud", False)),
                 img_1=item["img_1"],
                 asset_2=item["asset_2"],
                 is_vid_2=item["is_vid_2"],
@@ -1275,7 +1371,7 @@ async def _render_comic_sequence_with_qa(
     pure_cinema_set = {
         it["idx"]
         for it in active_items
-        if bool(it["sc"].get("skip_motion_beat") or not it["sc"].get("motion_beat") or it.get("is_lipsynced_1"))
+        if bool(it["sc"].get("skip_motion_beat") or not it["sc"].get("motion_beat") or it.get("is_lipsynced_1") or it.get("is_procedural_3d"))
     }
 
     qa_report: dict[str, Any] = {
@@ -1403,7 +1499,11 @@ async def _render_comic_sequence_with_qa(
                     match["sc"]["motion_beat"] = None
                     match["sc"]["skip_motion_beat"] = True
 
-            is_gpu_scene = bool(match.get("is_lipsynced_1") or (match.get("is_vid_1") and (pure_animated_mode or use_lightning_batch)))
+            is_gpu_scene = bool(
+                match.get("is_procedural_3d")
+                or match.get("is_lipsynced_1")
+                or (match.get("is_vid_1") and (pure_animated_mode or use_lightning_batch))
+            )
             # Fast $0.00 surgical bottom-16%-crop fix if a GPU video clip itself had hallucinated bottom gibberish text!
             if is_gpu_scene and "tofu" in dtypes and match.get("asset_1") and Path(match["asset_1"]).exists():
                 src_v = Path(match["asset_1"])
@@ -1496,6 +1596,7 @@ async def _render_comic_sequence_with_qa(
                 asset_1=match["asset_1"],
                 is_vid_1=match["is_vid_1"],
                 is_lipsynced_1=bool(match.get("is_lipsynced_1", False)),
+                has_baked_hud=bool(match.get("has_baked_hud", False)),
                 img_1=match.get("img_1_card_bg", match["img_1"]) if "img_1_card_bg" in match else match["img_1"],
                 asset_2=match["asset_2"],
                 is_vid_2=match["is_vid_2"],

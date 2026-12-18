@@ -26,6 +26,10 @@ youtube_token.json
 # Keep built-in narrator voice samples in Git
 !app/static/voices/*.mp3
 
+# Node dependencies for procedural 3D renderer
+renderer_3d/node_modules/
+node_modules/
+
 # OS / IDE
 .DS_Store
 Thumbs.db

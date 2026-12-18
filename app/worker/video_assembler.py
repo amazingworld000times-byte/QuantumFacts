@@ -96,10 +96,14 @@ def build_scene_karaoke_ass(
 
     base_font = tamil_font if is_tamil_script else latin_font
     font_size = int(height * (0.041 if not is_vertical else 0.036))
-    margin_v = int(height * (0.095 if not is_vertical else 0.225))
+    # Studio V15: Raise MarginV cleanly above YouTube scrub bar (10.5% on 1080p Long, 24% on 1920p Shorts!)
+    margin_v = int(height * (0.105 if not is_vertical else 0.240))
     margin_lr = int(width * (0.085 if not is_vertical else 0.075))
-    outline_px = 4.5 if not is_vertical else 4.8
+    outline_px = 4.6 if not is_vertical else 5.0
 
+    # Studio V15 Karaoke Highlight Fix:
+    # PrimaryColour = vibrant Golden Yellow (&H0015D5FA) for ACTIVE spoken words as \kf sweeps across,
+    # SecondaryColour = crisp Pure White (&H00FFFFFF) for upcoming unspoken words!
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
@@ -109,7 +113,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Karaoke,{base_font},{font_size},&H00FFFFFF,&H00C8D1DC,&H00080A10,&H88000000,-1,0,0,0,100,100,0.4,0,1,{outline_px},2.8,2,{margin_lr},{margin_lr},{margin_v},1
+Style: Karaoke,{base_font},{font_size},&H0015D5FA,&H00FFFFFF,&H00080A10,&H99000000,-1,0,0,0,100,100,0.4,0,1,{outline_px},3.0,2,{margin_lr},{margin_lr},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -151,7 +155,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             has_ta = any("\u0B80" <= c <= "\u0BFF" for c in safe_w)
             fn_tag = f"\\fn{tamil_font}" if has_ta else f"\\fn{latin_font}"
             if HIGHLIGHT_WORD_RE.search(w):
-                parts.append(f"{{\\kf{cs}{fn_tag}\\1c&H0015CCFA&}}{safe_w}{{\\1c&H00FFFFFF&}}")
+                # Emphasize key numbers/₹ figures with bright Electric Cyan fill -> Golden Yellow base
+                parts.append(f"{{\\kf{cs}{fn_tag}\\1c&H00FAEB38&}}{safe_w}{{\\1c&H0015D5FA&}}")
             else:
                 parts.append(f"{{\\kf{cs}{fn_tag}}}{safe_w}")
 

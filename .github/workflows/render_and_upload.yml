@@ -59,6 +59,16 @@ jobs:
           python -m pip install --upgrade pip -q
           pip install -r requirements-worker.txt -q
 
+      - name: Set up Node.js 22 for Procedural 3D Skia Animator
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: renderer_3d/package-lock.json
+
+      - name: Install Procedural 3D Skia Renderer (@napi-rs/canvas)
+        run: npm --prefix renderer_3d ci --no-audit --no-fund || npm --prefix renderer_3d install --no-audit --no-fund
+
       - name: Run Automated News Video Pipeline (Long + Short) & Upload
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
