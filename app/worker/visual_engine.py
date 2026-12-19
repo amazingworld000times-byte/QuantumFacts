@@ -54,6 +54,14 @@ CUTAWAY_3D_EXPLAINER_PREFIX = (
     "clean cutaway explainer composition with generous breathing room in top-left corner, "
     "strictly NO random dirt/mud slabs unless underground drilling, NO deformed people, NO text, NO words, NO letters, NO numbers, NO labels, NO arrows, NO watermarks"
 )
+MEDICAL_3D_ANATOMY_PREFIX = (
+    "ULTRA HIGH RESOLUTION 4K Cinema 4D and Blender Cycles photorealistic 3D medical anatomy cutaway illustration in Nucleus Medical Media documentary quality, "
+    "anatomically accurate sculpted translucent 3D human organ cross-section with rich realistic subsurface scattering, glossy myocardial/organic tissue lighting, "
+    "vivid oxygenated crimson arteries and deoxygenated sapphire-blue veins, deep clean dark navy-blue clinical studio backdrop with subtle volumetric rim light, "
+    "centered single hero organ composition with clean empty dark navy studio background around all 4 corners (zero stray decorative sub-organs or floating inset bubbles in corners), "
+    "strictly NO cartoon, NO flat 2D vector, NO plain circles or abstract geometric cylinders, NO industrial gears or metal pipes, NO blood gore, "
+    "NO human face or talking head, NO text, NO words, NO letters, NO numbers, NO arrows, NO labels, NO watermarks"
+)
 POV_COMIC_STYLE_PREFIX = REALISTIC_CINEMA_STYLE_PREFIX
 
 AI_HORDE_MODELS = [
@@ -198,7 +206,7 @@ def apply_2d_comic_filter(image_path: Path, out_path: Path | None = None) -> Pat
     return polish_realistic_photo(image_path, out_path)
 
 
-def validate_realistic_image_local(img_path: Path, min_dim: int = 500) -> tuple[bool, str]:
+def validate_realistic_image_local(img_path: Path, min_dim: int = 500, *, allow_dark_studio: bool = False) -> tuple[bool, str]:
     """Deterministic pixel-level quality gate: rejects low-res, blurry, white screenshots/documents, and black text slates."""
     if not img_path or not img_path.exists():
         return False, "file missing"
@@ -216,9 +224,10 @@ def validate_realistic_image_local(img_path: Path, min_dim: int = 500) -> tuple[
     white_ratio = float(np.mean(gray > 236))
     if white_ratio > 0.42:
         return False, f"white document/screenshot detected (white={white_ratio:.2f})"
-    # Reject black warning/title/credits slates (e.g. 'WARNING THIS VIDEO CONTAINS...')!
+    # Reject black warning/title/credits slates (allow dark clinical studio backdrops for 3D anatomy renders!)
     black_ratio = float(np.mean(gray < 18))
-    if black_ratio > 0.50:
+    max_black = 0.78 if allow_dark_studio else 0.50
+    if black_ratio > max_black:
         return False, f"black text-slate/dark screen detected (black={black_ratio:.2f})"
     lap_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     if lap_var < 20.0:
@@ -510,7 +519,9 @@ def build_realistic_prompt(
     is_3d = (visual_style or "").strip() == "stylized_3d_cinema"
     is_cutaway_3d = genre.get("pipeline_kind") == "how_it_works_3d"
     is_talking = genre.get("pipeline_kind") in ("comedy_skit", "story_drama")
-    if is_cutaway_3d:
+    if content_mode == "human_body_science_3d":
+        base_prefix = MEDICAL_3D_ANATOMY_PREFIX
+    elif is_cutaway_3d:
         base_prefix = CUTAWAY_3D_EXPLAINER_PREFIX
     elif is_3d:
         base_prefix = STYLIZED_3D_CINEMA_PREFIX
@@ -844,7 +855,7 @@ async def acquire_realistic_scene_image(
     if image_provider in ("cloudflare_flux_realistic", "cloudflare_flux_comic", "cloudflare_flux", "cloudflare_lucid") and not tracker.cf_exhausted:
         try:
             res = await generate_realistic_cloudflare(cinema_prompt, out_path, tracker, width=w, height=h)
-            ok, reason = validate_realistic_image_local(res)
+            ok, reason = validate_realistic_image_local(res, allow_dark_studio=(content_mode == "human_body_science_3d"))
             if ok:
                 return res
             logger.warning("Local image QA rejected Cloudflare frame (%s), retrying once...", reason)

@@ -1111,6 +1111,8 @@ async def ai_audit_rendered_video_frames(
     gemini_model: str = "gemini-3.1-flash-lite",
     scene_narrations: dict[int, str] | None = None,
     pure_cinema_scenes: set[int] | None = None,
+    topic_title: str = "",
+    content_mode: str = "",
 ) -> dict[str, Any]:
     """
     GATE 4 — Strict Final Rendered Video Graphics, Caption, Animation & Thumbnail QA Auditor:
@@ -1216,17 +1218,19 @@ async def ai_audit_rendered_video_frames(
                 if n_items:
                     nar_lines = "\nSPOKEN SCENE CONTEXT:\n" + "\n".join(n_items) + "\n"
 
-            prompt = f"""You are a senior YouTube Quality Gate Engineer performing FINAL PRE-UPLOAD INSPECTION on rendered video frames + thumbnail ({labels_str}).{nar_lines}
+            topic_ctx = f'\nVIDEO TOPIC: "{topic_title}" (genre={content_mode or "general"})\n' if topic_title else ""
+            prompt = f"""You are a STRICT senior YouTube Quality Gate Engineer performing FINAL PRE-UPLOAD INSPECTION on rendered video frames + thumbnail ({labels_str}).{topic_ctx}{nar_lines}
 IMPORTANT STUDIO DESIGN RULES (DO NOT FALSE-FLAG THESE!):
 - LIVE KARAOKE TANGLISH SUBTITLES ARE INTENTIONAL: Bottom white/golden-yellow subtitles are live voice-synced Shorts/YouTube karaoke captions (active spoken words highlight bright Golden Yellow!) that intentionally show ONLY 1–5 spoken Tanglish words at a time floating near the lower third! NEVER flag a 1–5 word live subtitle chunk as "incomplete", "orphaned", "cut off mid-sentence", "floating", or "language mismatch"!
-- PROCEDURAL 2.5D/3D CUTAWAY EXPLAINER GRAPHICS ARE INTENTIONAL: Engineering, appliance, factory, and science explainer scenes intentionally use clean vector/3D-shaded cutaway diagrams (gears, drills, coolant pipes, ₹500 educational schematics, top-left gamified build checklists, top-right spec boxes, callout arrows) — NEVER flag a clean 3D engineering diagram as "cartoon", "lacking human face", or "artificial"!
-- ENGLISH/TANGLISH UI CARDS ARE INTENTIONAL: Info cards, rule cards, badges, and thumbnails intentionally use crisp English or Tanglish text — NEVER flag English/Tanglish card text as a language mismatch!
-- '*_LATE' tiles may show EITHER a clean live-action cinema scene OR a centered dark translucent info/question/rule/chart card over a blurred background — BOTH are 100% normal design, NOT face covering and NOT missing a chart!
-Inspect EVERY tile strictly and flag ONLY REAL CRITICAL flaws that would visibly hurt viewer quality:
-1. TOFU / BROKEN UI OVERLAY / HALLUCINATED SUBTITLES: Empty missing-font boxes ('□□□'), garbled alien gibberish inside rendered UI cards/headlines or AI-hallucinated nonsense text burned into video clips, or prominent stock watermarks. (Do NOT fail a crisp cinema frame merely for tiny out-of-focus background props, and NEVER flag valid Tanglish subtitle chunks!)
-2. CLIPPED / COLLIDING GRAPHICS: A card headline, badge, thumbnail title, or subtitle literally sliced off past the left/right screen edge or overlapping illegibly on top of another UI box.
+- ENGLISH/TANGLISH UI CARDS & GAMIFIED CHECKLISTS ARE INTENTIONAL: Top-left component checklist pills, top-right spec boxes, bottom-right live ECG/telemetry widgets, info cards, and thumbnails intentionally use crisp English or Tanglish text — NEVER flag valid English/Tanglish HUD labels as a language mismatch!
+- '*_LATE' tiles may show EITHER a clean live-action/3D scene OR a centered dark translucent info/question/rule/chart card over a blurred background — BOTH are 100% normal design!
+
+NOW INSPECT EVERY SINGLE TILE STRICTLY AND FAIL (`"overall_pass": false`, `"severity": "critical"`) ANY REAL QUALITY FLAW SO IT GETS REDONE BEFORE UPLOAD:
+1. TOFU / BROKEN UI OVERLAY / HALLUCINATED TEXT: Empty missing-font boxes ('□□□'), garbled alien gibberish text baked inside 3D renders or video clips, duplicate overlapping subtitles, or prominent stock watermarks.
+2. CLIPPED / COLLIDING GRAPHICS: A card headline, badge, callout pill, HUD checklist, thumbnail title, or subtitle literally sliced off past screen edges or overlapping illegibly on top of another box.
 3. WRONG CHART POLARITY: Comparison chart where an Expense/Cost/EMI bar is green instead of red, or savings/profit bar is inverted.
-4. SEVERE VISUAL / FACE / PROP CORRUPTION: On '*_VISUAL', '*_MID', '*_LATE', or 'THUMBNAIL' tiles — grotesque melted/deformed face, smeared 2D mouth patch, extra limbs, blank/corrupt frame, US dollar bills shown for Indian ₹ rupees, or a completely absurd off-topic image (e.g., web browser screenshot, receipt, toy figurine) contradicting the spoken scene.
+4. SEVERE VISUAL / FACE / PROP CORRUPTION: Grotesque melted/deformed faces or limbs, smeared 2D mouth patches, blank/corrupt frames, US dollar bills for Indian ₹ rupees, or absurd off-topic screenshots/receipts.
+5. STRICT SUBJECT & ANATOMICAL FIDELITY (CRITICAL FOR 3D BODY SCIENCE & EXPLAINERS!): If VIDEO TOPIC is about a human organ or 3D machine (e.g., Human Heart, Kidney, Lungs, Brain, Eye, Borewell Truck, AC, ₹500 Note), EVERY tile MUST genuinely depict a clear, recognizable 3D anatomical organ or accurate engineering cutaway matching that topic! STRICTLY FAIL (`"severity": "critical"`, `"defect_type": "mismatch"`) ANY tile that substitutes generic placeholder shapes (plain red circles, dots, abstract floating cylinders/boxes, empty dark screens, gears/machinery inside a human body topic, or mud/dirt under an AC/factory)!
 
 Return ONLY valid JSON:
 {{

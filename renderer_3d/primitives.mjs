@@ -1389,6 +1389,146 @@ export function drawBuildHUD(ctx, W, H, sceneMeta, t) {
   ctx.restore();
 }
 
+export function drawAnatomicalHeart3D(ctx, cx, cy, scale = 1.0, t = 0, opts = {}) {
+  // Real sculpted 4-chamber 3D anatomical beating heart cutaway (NEVER a plain red circle!)
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  // Physiological 72 BPM Lub-Dub double-peak systolic contraction
+  const period = 60 / 72;
+  const p = ((t % period) + period) % period / period;
+  const atriaSqueeze = Math.exp(-Math.pow((p - 0.14) / 0.048, 2));
+  const ventSqueeze = Math.exp(-Math.pow((p - 0.29) / 0.062, 2));
+  const beatScaleX = 1.0 - 0.055 * ventSqueeze + 0.015 * Math.sin(p * Math.PI * 2);
+  const beatScaleY = 1.0 - 0.045 * ventSqueeze - 0.020 * atriaSqueeze;
+
+  // 1. Superior & Inferior Vena Cava (Sapphire Blue — Deoxygenated Blood Returning to Right Atrium)
+  drawOrganVessel(ctx, [[-82, -210], [-74, -108], [-64, -45]], 34, t * 0.85, { vesselColor: '#1d4ed8', cellColor: '#93c5fd' });
+  drawOrganVessel(ctx, [[-76, 178], [-68, 86], [-62, -18]], 30, t * 0.85, { vesselColor: '#1e40af', cellColor: '#93c5fd' });
+
+  // 2. Curved Crimson Aortic Arch with 3 Carotid/Subclavian Branches!
+  drawOrganVessel(ctx, [[12, -55], [2, -142], [-28, -182], [-66, -172], [-86, -135]], 38, t * 1.15, { vesselColor: '#dc2626', cellColor: '#fecaca' });
+  for (const bx of [-42, -16, 8]) {
+    drawCylinder3D(ctx, bx - 7, -228, 14, 52, '#dc2626', { caps: true, shadow: false });
+  }
+
+  // 3. Bifurcated Pulmonary Artery (Violet-Blue branching left & right to lungs)
+  drawOrganVessel(ctx, [[-18, 16], [-14, -92], [58, -124], [132, -118]], 30, t * 0.95, { vesselColor: '#4f46e5', cellColor: '#c7d2fe' });
+  drawOrganVessel(ctx, [[-14, -92], [-96, -106], [-138, -96]], 26, t * 0.95, { vesselColor: '#4338ca', cellColor: '#c7d2fe' });
+
+  // 4. Pulmonary Veins entering Left Atrium (Bright Oxygenated Crimson)
+  drawOrganVessel(ctx, [[146, -54], [96, -42], [62, -32]], 22, t * 1.05, { vesselColor: '#ef4444', cellColor: '#fee2e2' });
+  drawOrganVessel(ctx, [[144, -14], [96, -18], [62, -18]], 22, t * 1.05, { vesselColor: '#ef4444', cellColor: '#fee2e2' });
+
+  // 5. Sculpted Anatomical Heart Myocardium Silhouette (tilted anatomical apex pointing lower-right!)
+  ctx.save();
+  ctx.scale(beatScaleX, beatScaleY);
+  ctx.shadowColor = 'rgba(225,29,72,0.48)';
+  ctx.shadowBlur = 32;
+
+  const drawHeartOutline = () => {
+    ctx.beginPath();
+    ctx.moveTo(0, -102);
+    ctx.bezierCurveTo(88, -118, 134, -42, 118, 42);
+    ctx.bezierCurveTo(104, 114, 48, 164, 14, 178); // Anatomical apex
+    ctx.bezierCurveTo(-48, 152, -116, 98, -122, 16);
+    ctx.bezierCurveTo(-128, -58, -78, -112, 0, -102);
+    ctx.closePath();
+  };
+
+  const myoG = ctx.createRadialGradient(-28, -32, 18, 0, 22, 185);
+  myoG.addColorStop(0, '#fb7185');
+  myoG.addColorStop(0.45, '#be123c');
+  myoG.addColorStop(0.85, '#881337');
+  myoG.addColorStop(1, '#4c0519');
+  ctx.fillStyle = myoG;
+  drawHeartOutline();
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.strokeStyle = '#fda4af';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  // 6. Cutaway 4 Distinct Interior Chambers (RA, RV, LA, LV) + Thick Muscular Septum!
+  // Right Atrium (viewer's left-top — deep venous blue-crimson)
+  ctx.fillStyle = '#1e3a8a';
+  ctx.beginPath(); ctx.ellipse(-56, -34, 38, 34, -0.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#60a5fa'; ctx.lineWidth = 2; ctx.stroke();
+
+  // Right Ventricle (viewer's left-bottom)
+  ctx.fillStyle = '#1d4ed8';
+  ctx.beginPath(); ctx.ellipse(-44, 58, 42, 54, 0.25, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#60a5fa'; ctx.lineWidth = 2; ctx.stroke();
+
+  // Left Atrium (viewer's right-top — rich oxygenated ruby)
+  ctx.fillStyle = '#991b1b';
+  ctx.beginPath(); ctx.ellipse(54, -36, 36, 32, 0.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#fca5a5'; ctx.lineWidth = 2; ctx.stroke();
+
+  // Left Ventricle (viewer's right-bottom — thickest muscular pumping chamber!)
+  ctx.fillStyle = '#b91c1c';
+  ctx.beginPath(); ctx.ellipse(42, 56, 40, 58, -0.22, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#fecaca'; ctx.lineWidth = 2.5; ctx.stroke();
+
+  // Muscular Interventricular Septum wall dividing blue & red sides
+  const sepG = ctx.createLinearGradient(-12, -40, 14, 150);
+  sepG.addColorStop(0, '#f43f5e');
+  sepG.addColorStop(1, '#881337');
+  ctx.fillStyle = sepG;
+  ctx.beginPath();
+  ctx.moveTo(-10, -68); ctx.lineTo(12, -68); ctx.lineTo(14, 142); ctx.lineTo(-8, 142); ctx.closePath();
+  ctx.fill();
+
+  // 7. Animated Hinged Tricuspid (left) & Mitral (right) Valve Leaflets opening during diastole, snapping shut on Lub!
+  const avOpen = 1.0 - ventSqueeze;
+  const flapAng = 0.22 + 0.65 * avOpen;
+  for (const vx of [-50, 48]) {
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(vx - 24, 4);
+    ctx.lineTo(vx - 24 + Math.cos(flapAng) * 24, 4 + Math.sin(flapAng) * 24);
+    ctx.moveTo(vx + 24, 4);
+    ctx.lineTo(vx + 24 - Math.cos(flapAng) * 24, 4 + Math.sin(flapAng) * 24);
+    ctx.stroke();
+  }
+
+  // 8. Flowing Animated Blue (Right side) & Red (Left side) Blood Cells Through All 4 Chambers!
+  drawFlowPipe(ctx, [[-60, -48], [-52, 4], [-40, 66], [-18, -12]], 10, {
+    pipeColor: 'rgba(30,58,138,0.2)', fluidColor: '#60a5fa', endColor: '#38bdf8', flowPhase: t * 1.1, spacing: 26,
+  });
+  drawFlowPipe(ctx, [[56, -44], [48, 6], [40, 68], [14, -46]], 10, {
+    pipeColor: 'rgba(153,27,27,0.2)', fluidColor: '#fca5a5', endColor: '#ef4444', flowPhase: t * 1.1, spacing: 26,
+  });
+
+  // 9. Glowing Golden SA-Node Natural Pacemaker Spark firing right before atrial systole!
+  const spark = Math.exp(-Math.pow((p - 0.10) / 0.04, 2));
+  if (spark > 0.05) {
+    const sg = ctx.createRadialGradient(-78, -54, 2, -78, -54, 28 + spark * 22);
+    sg.addColorStop(0, `rgba(254,240,138,${(0.95 * spark).toFixed(2)})`);
+    sg.addColorStop(0.5, `rgba(250,204,21,${(0.55 * spark).toFixed(2)})`);
+    sg.addColorStop(1, 'rgba(250,204,21,0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath(); ctx.arc(-78, -54, 28 + spark * 22, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Subtle crisp chamber abbreviations
+  ctx.font = `800 18px ${UI_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#dbeafe';
+  ctx.fillText('RA', -56, -34);
+  ctx.fillText('RV', -44, 62);
+  ctx.fillStyle = '#fee2e2';
+  ctx.fillText('LA', 54, -36);
+  ctx.fillText('LV', 42, 62);
+
+  ctx.restore();
+  ctx.restore();
+}
+
 export const Studio3D = {
   UI_FONT,
   clamp,
@@ -1418,5 +1558,6 @@ export const Studio3D = {
   drawApplianceShell,
   drawConveyorBelt,
   drawOrganVessel,
+  drawAnatomicalHeart3D,
   drawBuildHUD,
 };

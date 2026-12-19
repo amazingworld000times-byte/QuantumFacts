@@ -74,6 +74,11 @@ from app.worker.lightning_gpu import (
     animate_scenes_batch_lightning,
     is_lightning_gpu_configured,
 )
+from app.worker.biomechanical_animator import (
+    detect_organ_motion_profile,
+    generate_and_animate_3d_anatomy_sequence,
+    render_biomechanical_3d_clip,
+)
 from app.worker.procedural_animator import (
     extract_video_poster_still,
     generate_and_verify_procedural_3d_script,
@@ -759,15 +764,39 @@ async def _render_comic_sequence_with_qa(
     panel_meta: dict[int, dict[str, Any]] = {}
     acq_sem = asyncio.Semaphore(4)
 
-    genre_kind = get_genre(config.get("content_mode", "pov_life_finance")).get("pipeline_kind", "")
+    content_mode_now = str(config.get("content_mode") or "pov_life_finance")
+    genre_kind = get_genre(content_mode_now).get("pipeline_kind", "")
     vis_style = str(config.get("visual_style") or "realistic_cinema")
     force_lg_all = os.getenv("FORCE_LIGHTNING_ALL_GENRES", "").strip().lower() in ("1", "true", "yes")
 
-    # Studio V15 PRIMARY 100% ANIMATED ENGINE for ALL 'how_it_works_3d' (Understanding Things / Zero-to-Build / What's Inside):
-    # Code-Driven Procedural 2.5D/3D Skia Engine (@napi-rs/canvas -> FFmpeg 30fps at exact 1920x1080 or 1080x1920)!
-    # Zero GPU quota, zero AI diffusion hallucinations (no melted people, no random mud slabs, no fake banknote text!).
-    use_procedural_3d = bool(genre_kind == "how_it_works_3d" and is_procedural_3d_available())
+    # Studio V16 PRIMARY 30fps 4K 3D BIOMECHANICAL ENGINE for 'human_body_science_3d':
+    # True 4K Cinema-4D/Nucleus-Medical 3D anatomical cutaways + Pre-Animation Gemini Vision Anatomy Audit & Auto-Redo
+    # + Real-Time 30fps Physiological Biomechanical Motion (72 BPM Heart Lub-Dub + Live ECG, Lungs, Brain, Kidney, Eye)!
+    use_bio_3d = bool(content_mode_now == "human_body_science_3d")
     procedural_done_ids: set[int] = set()
+    if use_bio_3d:
+        try:
+            procedural_done_ids = await generate_and_animate_3d_anatomy_sequence(
+                topic_title=story.title,
+                active_items=active_items,
+                work_dir=work_dir,
+                width=width,
+                height=height,
+                prefix=prefix,
+                config=config,
+                tracker=tracker,
+                character_bible=character_bible,
+                story_fallback_images=story.image_urls,
+                gemini_model=gemini_model,
+                xfade_sec=XFADE_SEC,
+                note_fn=note,
+            )
+        except Exception as bio_exc:
+            note(f"Bio3D 4K anatomical animator warning (falling back cleanly): {str(bio_exc)[:140]}")
+
+    # Studio V15 PRIMARY 100% ANIMATED ENGINE for mechanical/appliance/factory 'how_it_works_3d' genres:
+    # Code-Driven Procedural 2.5D/3D Skia Engine (@napi-rs/canvas -> FFmpeg 30fps at exact 1920x1080 or 1080x1920)!
+    use_procedural_3d = bool((not use_bio_3d) and genre_kind == "how_it_works_3d" and is_procedural_3d_available())
     if use_procedural_3d:
         try:
             proc_script, proc_meta, _proc_sheet = await generate_and_verify_procedural_3d_script(
@@ -835,7 +864,7 @@ async def _render_comic_sequence_with_qa(
         except Exception as proc_exc:
             note(f"Procedural 3D choreographer warning (falling back cleanly): {str(proc_exc)[:140]}")
 
-    all_procedural_done = bool(use_procedural_3d and len(procedural_done_ids) == len(active_items))
+    all_procedural_done = bool((use_bio_3d or use_procedural_3d) and len(procedural_done_ids) == len(active_items))
 
     # Yearlong Free GPU Cascade: use Cloud GPU/TPU when Procedural 3D didn't handle the sequence
     want_lightning_here = bool(
@@ -1418,6 +1447,8 @@ async def _render_comic_sequence_with_qa(
             gemini_model=gemini_model,
             scene_narrations=scene_narrations,
             pure_cinema_scenes=pure_cinema_set,
+            topic_title=story.title,
+            content_mode=content_mode_now,
         )
         qa_report["graphics_ok"] = bool(frame_qa.get("ok", False))
         qa_report["frame_summary"] = str(frame_qa.get("summary") or "")
@@ -1530,46 +1561,108 @@ async def _render_comic_sequence_with_qa(
             severe_visual_defect = (
                 (any(d in dtypes for d in ("corrupt", "face", "mismatch", "watermark", "duplicate")) and (not is_overlay_or_text_issue or has_baked_image_defect))
                 or (has_baked_image_defect and not is_gpu_scene)
+                or (genre_kind == "how_it_works_3d" and any(d in dtypes for d in ("mismatch", "corrupt", "tofu")))
             )
             if severe_visual_defect:
                 orig_vp = str(match["sc"].get("visual_prompt_1") or story.title)
-                if any(k in hint_low for k in ("mobile", "phone", "screen", "dollar", "$", "app", "card", "ui")):
-                    # Completely drop phone/app/UI prompt phrasing so FLUX never redraws '$5.00' on a phone!
-                    match["sc"]["visual_prompt_1"] = (
-                        f"Photorealistic 35mm South Indian Tamil live-action cinema scene depicting real human emotion about {story.title[:70]}. "
-                        "Expressive South Indian person in warm natural daylight, ZERO smartphones, ZERO screens, ZERO UI cards, ZERO currency symbols, ZERO text."
+                if content_mode_now == "human_body_science_3d" or match.get("is_bio3d"):
+                    # Studio V16 Surgical 3D Anatomy Redo: regenerate 4K 3D CGI anatomical organ + RE-ANIMATE at 30fps!
+                    redo_vp = (
+                        f"Anatomically accurate 4K Cinema 4D / Nucleus Medical Media 3D cutaway for '{story.title[:90]}': {orig_vp}. "
+                        f"CRITICAL QA FIX: {fhint[:130]}. "
+                        "Sculpted photorealistic 3D human organ with translucent chambers, vessels & studio rim lighting on dark navy backdrop, "
+                        "strictly ZERO abstract circles/dots/cylinders, ZERO gears, ZERO text, ZERO labels, ZERO letters."
                     )
-                else:
-                    match["sc"]["visual_prompt_1"] = (
-                        f"{orig_vp}. FIX: {fhint[:95]}. "
-                        "Pure photorealistic 35mm cinema photography with ZERO open books, ZERO written pages, ZERO smartphones, ZERO printed text, ZERO signs."
-                    )
-                for v_slot, a_slot, i_slot, sq_k in (
-                    ("is_vid_1", "asset_1", "img_1", "stock_query_1"),
-                    ("is_vid_2", "asset_2", "img_2", "stock_query_2"),
-                    ("is_vid_3", "asset_3", "img_3", "stock_query_1"),
-                ):
-                    # Preserve passing LongCat lip-sync videos unless face/corrupt/watermark actually broke them!
-                    if a_slot == "asset_1" and is_gpu_scene and not any(d in dtypes for d in ("corrupt", "face", "watermark")):
-                        continue
-                    fresh = await acquire_realistic_scene_image(
-                        scene_prompt=str(match["sc"].get("visual_prompt_1") or story.title),
-                        character_bible=character_bible,
-                        stock_query=str(match["sc"].get(sq_k) or "south indian cinema scene"),
-                        out_path=work_dir / f"qa_heal_p{qa_pass}_{prefix}_{bad_idx}_{a_slot}.jpg",
+                    match["sc"]["visual_prompt_1"] = redo_vp
+                    fresh_bio = await acquire_realistic_scene_image(
+                        scene_prompt=redo_vp,
+                        character_bible="",
+                        stock_query=f"3d medical anatomy {story.title[:40]}",
+                        out_path=work_dir / f"qa_heal_bio_p{qa_pass}_{prefix}_{bad_idx}.jpg",
                         tracker=tracker,
                         image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
                         fallback_urls=story.image_urls,
                         orientation=orientation,
-                        visual_style=config.get("visual_style", "realistic_cinema"),
-                        content_mode=config.get("content_mode", "pov_life_finance"),
+                        visual_style="realistic_cinema",
+                        content_mode="human_body_science_3d",
                     )
-                    if fresh and fresh.exists():
-                        match[a_slot] = fresh
-                        match[i_slot] = fresh
-                        match[v_slot] = False
-                        if a_slot == "asset_1":
-                            match["is_lipsynced_1"] = False
+                    if fresh_bio and fresh_bio.exists():
+                        t_pad_r = XFADE_SEC if match["idx"] < len(active_items) else 0.65
+                        re_dur = float(match["seg_dur"]) + t_pad_r + 0.15
+                        prof_r = detect_organ_motion_profile(story.title, redo_vp)
+                        re_mp4 = work_dir / f"qa_heal_bio_p{qa_pass}_{prefix}_{bad_idx}.mp4"
+                        try:
+                            await asyncio.to_thread(
+                                render_biomechanical_3d_clip,
+                                image_path=fresh_bio,
+                                out_mp4=re_mp4,
+                                duration=re_dur,
+                                width=width,
+                                height=height,
+                                profile=prof_r,
+                                scene_meta=match["sc"],
+                                channel_name=channel_name,
+                                accent_color=accent_color,
+                                fps=30,
+                            )
+                            match["asset_1"] = re_mp4
+                            match["img_1"] = fresh_bio
+                            match["is_vid_1"] = True
+                            match["has_baked_hud"] = True
+                            match["is_bio3d"] = True
+                            match["is_procedural_3d"] = True
+                            note(f"  Pass {qa_pass}: Surgically redid Scene {bad_idx} as fresh 4K 3D biomechanical clip ({prof_r})!")
+                        except Exception as bio_re_exc:
+                            note(f"  Bio3D redo render warning on Scene {bad_idx}: {str(bio_re_exc)[:100]}")
+                            match["asset_1"] = fresh_bio
+                            match["img_1"] = fresh_bio
+                            match["is_vid_1"] = False
+                            match["has_baked_hud"] = False
+                else:
+                    if genre_kind == "how_it_works_3d":
+                        match["sc"]["visual_prompt_1"] = (
+                            f"Clean 4K Blender 3D engineering cutaway for '{story.title[:80]}': {orig_vp}. "
+                            f"CRITICAL QA FIX: {fhint[:120]}. Strictly ZERO text, ZERO labels, ZERO placeholders."
+                        )
+                    elif any(k in hint_low for k in ("mobile", "phone", "screen", "dollar", "$", "app", "card", "ui")):
+                        # Completely drop phone/app/UI prompt phrasing so FLUX never redraws '$5.00' on a phone!
+                        match["sc"]["visual_prompt_1"] = (
+                            f"Photorealistic 35mm South Indian Tamil live-action cinema scene depicting real human emotion about {story.title[:70]}. "
+                            "Expressive South Indian person in warm natural daylight, ZERO smartphones, ZERO screens, ZERO UI cards, ZERO currency symbols, ZERO text."
+                        )
+                    else:
+                        match["sc"]["visual_prompt_1"] = (
+                            f"{orig_vp}. FIX: {fhint[:95]}. "
+                            "Pure photorealistic 35mm cinema photography with ZERO open books, ZERO written pages, ZERO smartphones, ZERO printed text, ZERO signs."
+                        )
+                    for v_slot, a_slot, i_slot, sq_k in (
+                        ("is_vid_1", "asset_1", "img_1", "stock_query_1"),
+                        ("is_vid_2", "asset_2", "img_2", "stock_query_2"),
+                        ("is_vid_3", "asset_3", "img_3", "stock_query_1"),
+                    ):
+                        # Preserve passing LongCat lip-sync videos unless face/corrupt/watermark broke them;
+                        # NEVER skip redoing a procedural/3D scene flagged as 'mismatch'!
+                        if a_slot == "asset_1" and is_gpu_scene and not any(d in dtypes for d in ("corrupt", "face", "watermark", "mismatch")):
+                            continue
+                        fresh = await acquire_realistic_scene_image(
+                            scene_prompt=str(match["sc"].get("visual_prompt_1") or story.title),
+                            character_bible=character_bible,
+                            stock_query=str(match["sc"].get(sq_k) or "south indian cinema scene"),
+                            out_path=work_dir / f"qa_heal_p{qa_pass}_{prefix}_{bad_idx}_{a_slot}.jpg",
+                            tracker=tracker,
+                            image_provider=config.get("image_provider", "cloudflare_flux_realistic"),
+                            fallback_urls=story.image_urls,
+                            orientation=orientation,
+                            visual_style=config.get("visual_style", "realistic_cinema"),
+                            content_mode=content_mode_now,
+                        )
+                        if fresh and fresh.exists():
+                            match[a_slot] = fresh
+                            match[i_slot] = fresh
+                            match[v_slot] = False
+                            if a_slot == "asset_1":
+                                match["is_lipsynced_1"] = False
+                                match["has_baked_hud"] = False
 
             mb = match["sc"].get("motion_beat")
             if isinstance(mb, dict):

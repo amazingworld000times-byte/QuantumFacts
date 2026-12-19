@@ -549,41 +549,21 @@ export function renderScene(ctx, W, H, sceneNumber, t, progress, S, meta) {{
   S.drawEnvironment(ctx, W, H, t, 'medical_studio');
   const cx = W * 0.50;
   const cy = H * (isVert ? 0.54 : 0.52);
-  const beat = 1 + 0.08 * Math.pow(Math.max(0, Math.sin(t * 4.5)), 3);
-  const r = Math.min(W, H) * (isVert ? 0.18 : 0.17);
+  const sc = isVert ? (W / 620) : (H / 580);
 
-  // Oxygenated (Crimson) & Deoxygenated (Cobalt) Flowing Vessels!
-  S.drawOrganVessel(ctx, [
-    [cx - r * 2.2, cy - r * 0.6],
-    [cx - r * 0.8, cy - r * 0.2],
-    [cx, cy],
-  ], isVert ? 24 : 30, t * 0.8, {{ vesselColor: '#2563eb', cellColor: '#93c5fd' }});
+  // Sculpted 4-Chamber Beating Anatomical 3D Heart Cutaway (RA/RV/LA/LV, Aorta, Vena Cava, Valves, SA Node!)
+  S.drawAnatomicalHeart3D(ctx, cx, cy, sc, t);
+  S.drawGlowParticles(ctx, cx, cy, W * 0.34, H * 0.28, t, '#38bdf8', 18, -1);
 
-  S.drawOrganVessel(ctx, [
-    [cx, cy],
-    [cx + r * 0.9, cy - r * 0.3],
-    [cx + r * 2.2, cy + r * 0.4],
-  ], isVert ? 24 : 30, t * 0.8, {{ vesselColor: '#dc2626', cellColor: '#fca5a5' }});
-
-  // Central Pulsing 3D Organ Cutaway Chamber
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(beat, beat);
-  const og = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r * 1.1);
-  og.addColorStop(0, '#fb7185');
-  og.addColorStop(0.55, '#e11d48');
-  og.addColorStop(1, '#881337');
-  ctx.fillStyle = og;
-  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#fecdd3';
-  ctx.lineWidth = 4;
-  ctx.stroke();
-  ctx.restore();
-
-  S.drawShockwave(ctx, cx, cy, t, '#fb7185', r * 1.65);
-  S.drawGlowParticles(ctx, cx, cy, r * 1.8, r * 1.4, t, '#38bdf8', 18, -1);
-  S.drawCallout(ctx, cx, cy - r * 0.5, cx + r * 0.9, cy - r * 1.25, 'ACTIVE CHAMBER', '#facc15', t);
-  S.drawGaugeMeter(ctx, W * (isVert ? 0.78 : 0.85), H * (isVert ? 0.69 : 0.58), isVert ? 54 : 66, 0.55 + 0.35 * Math.sin(t * 2), 'FLOW RATE', '72 BPM', '#fb7185');
+  const stage = Math.max(1, sceneNumber);
+  if (stage % 2 === 1) {{
+    S.drawCallout(ctx, cx - 56 * sc, cy - 34 * sc, cx - (isVert ? 190 : 280) * sc, cy - 110 * sc, 'RIGHT ATRIUM (O2-LOW)', '#60a5fa', t);
+    S.drawCallout(ctx, cx + 10 * sc, cy - 155 * sc, cx + (isVert ? 155 : 250) * sc, cy - 145 * sc, 'AORTIC ARCH', '#ef4444', t);
+  }} else {{
+    S.drawCallout(ctx, cx - 50 * sc, cy + 6 * sc, cx - (isVert ? 190 : 280) * sc, cy + 40 * sc, 'TRICUSPID VALVE', '#facc15', t);
+    S.drawCallout(ctx, cx + 44 * sc, cy + 56 * sc, cx + (isVert ? 165 : 260) * sc, cy + 50 * sc, 'LEFT VENTRICLE', '#fb7185', t);
+  }}
+  S.drawGaugeMeter(ctx, W * (isVert ? 0.80 : 0.87), H * (isVert ? 0.70 : 0.62), isVert ? 54 : 66, 0.55 + 0.35 * Math.sin(t * 7.5), 'HEART RATE', '72 BPM', '#22c55e');
 }}
 """
 
@@ -747,17 +727,14 @@ STRICT ENGINEERING & ANIMATION RULES:
         motions = [s.get("motion_diff", 0) for s in (rep.get("scenes") or [])]
         _note(f"Procedural 3D script compiled & passed motion audit on attempt {attempt} (motion_diffs={motions})!")
 
-        # Stage 2: Strict Gemini Vision Director Audit — ONLY ship custom LLM script if Vision score >= 8/10 & ok!
+        # Stage 2: Strict Gemini Vision Director Audit — NEVER approve ANY script when vis["ok"] is False!
         vis = await _vision_audit_preview_sheet(sheet_path, topic_title, env_kind, scene_briefs, is_vertical)
         v_score = int(vis.get("score_10", 0))
         _note(f"Vision QA on 3D contact sheet: ok={vis['ok']} score={v_score}/10 ({vis.get('summary', '')[:120]})")
-        if vis["ok"] and v_score >= 8:
+        if vis["ok"] and v_score >= 8 and not vis.get("flagged_scenes"):
             approved_code = code
             best_vis_score = v_score
             break
-        if v_score > best_vis_score and v_score >= 8:
-            approved_code = code
-            best_vis_score = v_score
 
         if attempt >= 3:
             break
